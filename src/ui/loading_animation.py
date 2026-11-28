@@ -149,7 +149,10 @@ class LoadingAnimation:
 
         texture_data = pygame.image.tostring(surface, 'RGB', True)
         glRasterPos2f(0, self.height)
+        # RGB rows are width * 3 bytes: without this, widths not divisible by 4 skew the image
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1)
         glDrawPixels(self.width, self.height, GL_RGB, GL_UNSIGNED_BYTE, texture_data)
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 4)
 
         glPopMatrix()
         glMatrixMode(GL_PROJECTION)

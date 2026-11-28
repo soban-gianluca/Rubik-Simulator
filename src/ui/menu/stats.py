@@ -557,8 +557,9 @@ class StatsMixin:
 
         names = {"beginner": "Beginner", "progression": "Progression", "speed": "Speed",
                  "challenge": "Challenges", "daily": "Daily", "efficiency": "Efficiency", "mastery": "Mastery",
-                 "secret": "Secret"}
-        order = ["beginner", "progression", "speed", "challenge", "daily", "efficiency", "mastery", "secret"]
+                 "multiplayer": "Multiplayer", "secret": "Secret"}
+        order = ["beginner", "progression", "speed", "challenge", "daily", "efficiency", "mastery", "multiplayer",
+                 "secret"]
         order += [c for c in by_category if c not in order]
         cols = 2 if width >= ui.px(900) else 1
         gap = ui.px(16)

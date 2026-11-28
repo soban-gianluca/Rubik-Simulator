@@ -91,7 +91,22 @@ class ResultsWindow:
         self.particles = []
         self._open()
 
+    def show_match_results(self, standings, my_id, difficulty, ended_by_host=False):
+        """Final standings of a multiplayer match. Nothing is recorded locally."""
+        mine = next((i for i, s in enumerate(standings) if s["id"] == my_id), None)
+        won = mine == 0 and standings[0]["status"] == "solved"
+        self.results_data = {'match': standings, 'my_id': my_id, 'difficulty': difficulty,
+                             'ended_by_host': ended_by_host, 'won': won}
+        self.buttons = [("mp_lobby", "Back to lobby", "primary")]
+        self.celebration_active = False
+        self.particles = []
+        if won:
+            self._start_celebration()
+        self._open()
+
     def _open(self):
+        if 'match' not in self.results_data:
+            self.buttons = [("play_again", "Play again", "primary"), ("main_menu", "Main menu", "secondary")]
         self.active = True
         self.opened_at = time.time()
         self.focused = 0
@@ -166,7 +181,7 @@ class ResultsWindow:
                     return
             elif event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_ESCAPE:
-                    self._activate('main_menu')
+                    self._activate(self.buttons[-1][0])
                     return
                 if event.key in (pygame.K_LEFT, pygame.K_RIGHT, pygame.K_TAB, pygame.K_UP, pygame.K_DOWN):
                     if self.keyboard_focus:
@@ -256,6 +271,10 @@ class ResultsWindow:
         if self.celebration_active:
             self._draw_particles(surface)
 
+        if 'match' in data:
+            self._render_match(surface, data, ease)
+            return
+
         pad = ui.px(48)
         card_w = min(ui.px(760), w - ui.px(48))
         inner_w = card_w - pad * 2
@@ -340,6 +359,86 @@ class ResultsWindow:
                       hovered=(self.hovered == action),
                       focused=(self.keyboard_focus and self.focused == i))
 
+        layer.set_alpha(int(255 * ease))
+        surface.blit(layer, (0, 0))
+
+    def _render_match(self, surface, data, ease):
+        """Standings card of a multiplayer match."""
+        w, h = self.width, self.height
+        standings = data['match']
+        pad = ui.px(48)
+        card_w = min(ui.px(760), w - ui.px(48))
+        inner_w = card_w - pad * 2
+        f_title = ui.display_font(ui.SIZE_H1 + 12)
+        f_sub = ui.body_font(ui.SIZE_BODY)
+        f_head = ui.body_font(ui.SIZE_CAPTION)
+        f_name = ui.body_font(ui.SIZE_BODY, bold=True)
+        f_num = ui.mono_font(ui.SIZE_BODY, bold=True)
+        row_h = ui.px(52)
+        btn_h = ui.px(60)
+
+        mine = next((i for i, s in enumerate(standings) if s['id'] == data['my_id']), None)
+        if data.get('ended_by_host'):
+            title, color = "Match ended", ui.TEXT
+        elif data.get('won'):
+            title, color = "You won", ui.ACCENT
+        elif mine is not None and standings[mine]['status'] == 'solved':
+            title, color = f"You placed {mine + 1}", ui.TEXT
+        else:
+            title, color = "Match over", ui.TEXT
+        difficulty = data.get('difficulty') or ""
+        subtitle = ui.MODE_NAMES.get(difficulty, difficulty.replace("_", " ").title())
+        if data.get('ended_by_host'):
+            subtitle += "  ·  Ended by the host"
+
+        table_h = f_head.get_linesize() + ui.px(10) + row_h * len(standings)
+        card_h = pad + f_title.get_height() - ui.px(6) + f_sub.get_height() + ui.px(28) + table_h + ui.px(28) + btn_h + pad
+        card = pygame.Rect(0, 0, card_w, card_h)
+        card.center = (w // 2, h // 2 + int((1 - ease) * ui.px(28)))
+        layer = pygame.Surface((w, h), pygame.SRCALPHA)
+        ui.panel(layer, card, fill=ui.SURFACE, border=ui.LINE, rad=ui.radius(16))
+        ui.fill_rect(layer, ui.MODE_COLORS.get(difficulty, ui.ACCENT), (card.x + pad, card.y, ui.px(72), ui.px(5)), ui.px(2))
+
+        x, y = card.x + pad, card.y + pad
+        ui.draw_text(layer, title, f_title, color, (x, y - ui.px(6)))
+        y += f_title.get_height() - ui.px(6)
+        ui.draw_text(layer, subtitle, f_sub, ui.MUTED, (x, y))
+        y += f_sub.get_height() + ui.px(28)
+
+        col_time = x + inner_w - ui.px(16)
+        col_moves = col_time - ui.px(150)
+        for label, cx, anchor in (("#", x + ui.px(16), "topleft"), ("Player", x + ui.px(64), "topleft"),
+                                  ("Moves", col_moves, "topright"), ("Time", col_time, "topright")):
+            ui.draw_text(layer, label, f_head, ui.MUTED, (cx, y), anchor)
+        y += f_head.get_linesize() + ui.px(10)
+        for i, s in enumerate(standings):
+            row = pygame.Rect(x, y, inner_w, row_h)
+            me = s['id'] == data['my_id']
+            if me:
+                ui.fill_rect(layer, ui.SURFACE_2, row, ui.radius(10))
+                bar = pygame.Rect(row.x, row.y + ui.px(12), max(3, ui.px(4)), row_h - ui.px(24))
+                ui.fill_rect(layer, ui.ACCENT, bar, bar.width // 2)
+            solved = s['status'] == 'solved'
+            ui.draw_text(layer, str(i + 1), f_num, ui.ACCENT if i == 0 and solved else ui.MUTED,
+                         (x + ui.px(16), row.centery), "midleft")
+            name_w = col_moves - ui.px(210) - (x + ui.px(64))
+            ui.draw_text(layer, ui.ellipsize(s['name'], f_name, name_w), f_name, ui.TEXT, (x + ui.px(64), row.centery), "midleft")
+            if not solved:
+                note = "Not solved" if s['status'] in ('solving', 'failed') else "Left"
+                ui.draw_text(layer, note, ui.body_font(ui.SIZE_CAPTION, bold=True), ui.DANGER,
+                             (col_moves - ui.px(70), row.centery), "midright")
+            ui.draw_text(layer, str(s['moves']), f_num, ui.TEXT, (col_moves, row.centery), "midright")
+            time_text = ui.format_clock(s['time'], decimals=True) if solved else "-"
+            ui.draw_text(layer, time_text, f_num, ui.TEXT if solved else ui.DIM, (col_time, row.centery), "midright")
+            y += row_h
+        y += ui.px(28)
+
+        self.button_rects = {}
+        for i, (action, label, variant) in enumerate(self.buttons):
+            rect = pygame.Rect(x, y, inner_w, btn_h)
+            self.button_rects[action] = rect
+            ui.button(layer, rect, label, variant=variant, hovered=(self.hovered == action),
+                      focused=(self.keyboard_focus and self.focused == i))
         layer.set_alpha(int(255 * ease))
         surface.blit(layer, (0, 0))
 

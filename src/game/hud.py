@@ -346,7 +346,10 @@ class HudMixin:
         try:
             surf = self._toast_surface(self.banner_text, self.banner_alpha)
             y = self._hud_margin() + int((1.0 - self.banner_alpha) * -ui.px(12))
-            if self.hint_banner_active or self.hint_expanded:
+            if self.menu.is_active():
+                # Menu pages have their title at the top: show it at the bottom instead
+                y = self.height - self._hud_margin() - surf.get_height() + int((1.0 - self.banner_alpha) * ui.px(12))
+            elif self.hint_banner_active or self.hint_expanded:
                 # Stack below the hint so the two never overlap
                 y = max(y, getattr(self, '_hint_bottom', 0) + ui.px(12))
             self._blit_gl(surf, (self.width - surf.get_width()) // 2, max(0, y))

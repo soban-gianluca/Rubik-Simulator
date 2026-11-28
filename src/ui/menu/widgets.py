@@ -205,7 +205,7 @@ class WidgetsMixin:
     # ================================================================ painters
     def _paint_button(self, surface, rect, d, hovered, focused, disabled):
         ui.button(surface, rect, d["label"], variant=d.get("variant", "secondary"), hovered=hovered,
-                  focused=focused, disabled=disabled, icon_name=d.get("icon"))
+                  focused=focused, disabled=disabled, icon_name=d.get("icon"), ref_font=d.get("ref_font", ui.SIZE_BODY))
 
     def _paint_main_primary(self, surface, rect, d, hovered, focused, disabled):
         fill = (255, 222, 110) if hovered else ui.ACCENT

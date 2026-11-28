@@ -4,7 +4,8 @@ import uuid
 from utils.path_helper import resource_path
 
 def get_user_data_path() -> str:
-    base = os.getenv("APPDATA") or os.path.expanduser("~")
+    # RUBIKS_DATA_DIR lets a second copy of the game run as another player (multiplayer testing)
+    base = os.getenv("RUBIKS_DATA_DIR") or os.getenv("APPDATA") or os.path.expanduser("~")
     user_dir = os.path.join(base, "RubiksCubeSimulator")
     os.makedirs(user_dir, exist_ok=True)
     return os.path.join(user_dir, "user.json")

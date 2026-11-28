@@ -23,13 +23,14 @@ from src.game.hints import HintsMixin
 from src.game.hud import HudMixin
 from src.game.display import DisplayMixin
 from src.game.moves import MovesMixin
+from src.game.multiplayer import MultiplayerMixin
 
 """ Puts the application in the taskbar with a custom icon on Windows."""
 import ctypes
 myappid = 'mycompany.myproduct.subproduct.version' # arbitrary string
 ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(myappid)
 
-class Game(HintsMixin, HudMixin, DisplayMixin, MovesMixin):
+class Game(HintsMixin, HudMixin, DisplayMixin, MovesMixin, MultiplayerMixin):
     def __init__(self, existing_screen=None):
         # Load settings
         self.settings = SettingsManager()
@@ -160,6 +161,9 @@ class Game(HintsMixin, HudMixin, DisplayMixin, MovesMixin):
         self.menu_button = GameMenuButton(self.width, self.height)
         self.menu_button.set_game_callback(self.handle_overlay_callback)
         
+        # Online lobbies, their popups and the player action menu
+        self.init_multiplayer()
+
         # Game state
         self.running = True
         self.auto_rotate = False  # Default to False, will be set based on difficulty
@@ -372,6 +376,11 @@ class Game(HintsMixin, HudMixin, DisplayMixin, MovesMixin):
             elif event.type == pygame.KEYDOWN and event.key == pygame.K_F11:
                 self.toggle_fullscreen()
 
+            # Open dialogs and the player action menu are modal: they take every input first
+            elif self.popup_active():
+                self.handle_popup_event(event)
+                events.pop()  # not for the results window either
+
             # The achievement toast is on top of everything: a click opens the achievements page
             elif (event.type == pygame.MOUSEBUTTONDOWN and event.button == 1
                   and self.achievement_toast_at(event.pos)):
@@ -485,6 +494,8 @@ class Game(HintsMixin, HudMixin, DisplayMixin, MovesMixin):
                             self.scramble_cube()
                         else:
                             self.show_banner("Scrambling is only available in Free Play")
+                    elif event.key == pygame.K_g and self.mp.in_match():
+                        self.show_banner("Hints are off in multiplayer")
                     elif event.key == pygame.K_g:
                         # Suggest next move (solver) - with cooldown and concurrent run prevention
                         if not self.solver_is_running:
@@ -501,6 +512,8 @@ class Game(HintsMixin, HudMixin, DisplayMixin, MovesMixin):
                 if self.handle_hint_click(event.pos):
                     continue
                 if not self.results_window.active and self.menu_button.handle_click(event.pos):
+                    continue
+                if not self.menu.is_active() and not self.results_window.active and self.mp_scoreboard_click(event.pos):
                     continue
                 # If not handled by menu button, and not in menu/results, do cube moves
                 if not self.menu.is_active() and not self.results_window.active:
@@ -581,6 +594,9 @@ class Game(HintsMixin, HudMixin, DisplayMixin, MovesMixin):
 
     def update(self):
         """Update game state"""        
+        # Network events first: they can start a match or open popups this frame
+        self.update_multiplayer()
+
         # Update menu animation
         if hasattr(self, 'menu'):
             self.menu.update()
@@ -599,7 +615,13 @@ class Game(HintsMixin, HudMixin, DisplayMixin, MovesMixin):
         
         # Update cursor based on menu/results window state
         mouse_pos = pygame.mouse.get_pos()
-        if self.achievement_toast_at(mouse_pos):
+        scoreboard_hover = (not self.menu.is_active() and not self.results_window.active
+                            and self.mp.in_lobby() and self.mp_hover(mouse_pos))
+        if self.dialog.active:
+            self.dialog.update_cursor(mouse_pos)
+        elif self.action_menu.active:
+            self.action_menu.update_cursor(mouse_pos)
+        elif self.achievement_toast_at(mouse_pos):
             pygame.mouse.set_cursor(pygame.SYSTEM_CURSOR_HAND)
         elif hasattr(self, 'menu') and self.menu.is_active():
             self.menu.update_cursor(mouse_pos)
@@ -612,7 +634,7 @@ class Game(HintsMixin, HudMixin, DisplayMixin, MovesMixin):
             # Update menu button hover state and set appropriate cursor
             if hasattr(self, 'menu_button'):
                 hover_changed = self.menu_button.update_hover(mouse_pos)
-                if self.menu_button.is_hovering_menu:
+                if self.menu_button.is_hovering_menu or scoreboard_hover:
                     pygame.mouse.set_cursor(pygame.SYSTEM_CURSOR_HAND)
                 # Check if hovering over hint banner's close button (highest priority)
                 elif (self.hint_banner_active and hasattr(self, 'hint_banner_close_rect') and 
@@ -637,8 +659,9 @@ class Game(HintsMixin, HudMixin, DisplayMixin, MovesMixin):
         # Update achievement notification queue
         self.update_achievement_notifications()
         
-        # Update hint system
-        self.update_hint_system()
+        # Update hint system (no hints in multiplayer races)
+        if not self.mp.in_match():
+            self.update_hint_system()
         
         # Update animated scrambling
         self.update_animated_scramble()
@@ -664,13 +687,16 @@ class Game(HintsMixin, HudMixin, DisplayMixin, MovesMixin):
                     self.game_over = True
                     self.game_over_reason = "time_up"
                     self.show_banner("Time's up")
-                    # Show game over screen
-                    self.results_window.show_game_over(
-                        self.move_counter, 
-                        elapsed_time, 
-                        "time_up", 
-                        self.menu.get_selected_difficulty()
-                    )
+                    if self.mp.in_match():
+                        self.mp_finish("failed")
+                    else:
+                        # Show game over screen
+                        self.results_window.show_game_over(
+                            self.move_counter,
+                            elapsed_time,
+                            "time_up",
+                            self.menu.get_selected_difficulty()
+                        )
                     
         # Check move limit in limited moves mode (only for modes that actually have move limits)
         if (self.move_limit is not None and 
@@ -686,14 +712,17 @@ class Game(HintsMixin, HudMixin, DisplayMixin, MovesMixin):
                 self.game_over = True
                 self.game_over_reason = "moves_exceeded"
                 self.show_banner("Out of moves")
-                # Show game over screen
-                solve_time = time.time() - self.start_time
-                self.results_window.show_game_over(
-                    self.move_counter, 
-                    solve_time, 
-                    "moves_exceeded", 
-                    self.menu.get_selected_difficulty()
-                )
+                if self.mp.in_match():
+                    self.mp_finish("failed")
+                else:
+                    # Show game over screen
+                    solve_time = time.time() - self.start_time
+                    self.results_window.show_game_over(
+                        self.move_counter,
+                        solve_time,
+                        "moves_exceeded",
+                        self.menu.get_selected_difficulty()
+                    )
         
         # Check for game start (when menu becomes inactive for the first time OR new game is requested)
         if not self.menu.is_active():
@@ -786,8 +815,12 @@ class Game(HintsMixin, HudMixin, DisplayMixin, MovesMixin):
                     # Get current difficulty to determine if we should show results
                     current_difficulty = self.menu.get_selected_difficulty()
                     
+                    if self.mp.in_match():
+                        # Multiplayer: report the solve; the standings come when everyone is done
+                        self.cube_solved = True
+                        self.mp_finish("solved")
                     # Only mark as solved and show win messages if not in freeplay mode
-                    if current_difficulty != "freeplay":
+                    elif current_difficulty != "freeplay":
                         self.cube_solved = True
                         solve_time = time.time() - self.start_time if self.start_time else 0
                         tps = self.move_counter / solve_time if solve_time > 0 else 0
@@ -893,10 +926,9 @@ class Game(HintsMixin, HudMixin, DisplayMixin, MovesMixin):
             if self.show_fps:
                 self._render_fps_counter(hud_alpha)
             self._render_game_stats(hud_alpha)
-
-        # Render notification banner if active
-        if self.banner_active:
-            self._render_banner_opengl()
+            if self.mp.in_lobby():
+                self._render_mp_scoreboard(hud_alpha)
+                self._render_mp_countdown()
 
         # Render hint pill or expanded hint panel
         if (self.hint_banner_active or self.hint_expanded) and not self.menu.is_active():
@@ -916,6 +948,10 @@ class Game(HintsMixin, HudMixin, DisplayMixin, MovesMixin):
             self.results_window.render_to_surface(overlay)
             self._draw_overlay(overlay, 1.0)
 
+        # Notification banner, above the menu so lobby events show there too
+        if self.banner_active:
+            self._render_banner_opengl()
+
         # Achievement notifications always appear on top
         if self._achievement_notification_active:
             self._render_achievement_notification_opengl()
@@ -925,6 +961,13 @@ class Game(HintsMixin, HudMixin, DisplayMixin, MovesMixin):
             button = self.menu_button
             surf = button.menu_button_surface_hover if button.is_hovering_menu else button.menu_button_surface
             self._blit_gl(surf, button.menu_button_rect.x, button.menu_button_rect.y)
+
+        # Dialogs and the player action menu over everything
+        if self.popup_active():
+            overlay = self._get_overlay_surface()
+            self.dialog.render_to_surface(overlay)
+            self.action_menu.render_to_surface(overlay)
+            self._draw_overlay(overlay, 1.0, texture="_popup_tex")
 
         # Restore 3D state
         glDisable(GL_BLEND)
@@ -953,6 +996,10 @@ class Game(HintsMixin, HudMixin, DisplayMixin, MovesMixin):
             # Open the main menu (not the mode screen)
             if not self.menu.is_active():
                 self.menu.toggle()
+        elif action == 'mp_lobby':
+            if not self.menu.is_active():
+                self.menu.toggle()
+            self.menu.open_multiplayer(silent=True)
         # 'continue_playing' is handled by just closing the results window
     
     def handle_overlay_callback(self, action):
@@ -984,6 +1031,7 @@ class Game(HintsMixin, HudMixin, DisplayMixin, MovesMixin):
         self.settings.settings["volume"] = int(pygame.mixer.music.get_volume() * 100)
         self.settings.save_settings()
         
+        self.mp.leave(silent=True)  # the others see the leave at once instead of a dropped connection
         self.renderer.close()
         solver.shutdown()
         pygame.quit()

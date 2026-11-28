@@ -22,11 +22,12 @@ from src.ui.menu.stats import StatsMixin
 from src.ui.menu.profile import ProfileMixin
 from src.ui.menu.drawing import DrawingMixin
 from src.ui.menu.customization import CustomizationMixin
+from src.ui.menu.multiplayer import MultiplayerMixin
 from src import cube_skins
 
 
 class Menu(WidgetsMixin, SettingsMixin, NavigationMixin, StatsMixin, ProfileMixin, CustomizationMixin,
-           DrawingMixin):
+           MultiplayerMixin, DrawingMixin):
     def __init__(self, screen_width, screen_height, game_instance=None):
         self.width = screen_width
         self.height = screen_height
@@ -280,6 +281,13 @@ class Menu(WidgetsMixin, SettingsMixin, NavigationMixin, StatsMixin, ProfileMixi
                     pass
             self._step_scroll()
             self._refresh_achievement_views()
+            self._mp_update_pages()
+            # Entering or leaving a lobby, or a match starting or ending, changes the main menu
+            mp_state = (self.game.mp.phase, self.game.mp.code) if getattr(self.game, "mp", None) else None
+            if mp_state != getattr(self, "_mp_main_state", None):
+                self._mp_main_state = mp_state
+                if self.current_menu is self.main_menu:
+                    self.refresh_main_menu_buttons()
 
         if self.leaderboard_ui_refresh_pending and not self.leaderboard_loading:
             if self.statistics_tab == "global_leaderboard":
@@ -458,7 +466,8 @@ class Menu(WidgetsMixin, SettingsMixin, NavigationMixin, StatsMixin, ProfileMixi
         if self._drag_slider is not None and self._drag_slider_event(event):
             return True
         menu = self.current_menu
-        text_menu =menu in (getattr(self, "user_setup_menu", None), getattr(self, "user_edit_menu", None))
+        text_menu =menu in (getattr(self, "user_setup_menu", None), getattr(self, "user_edit_menu", None),
+                            getattr(self, "multiplayer_menu", None))
 
         # Text inputs read KEYDOWN, ignore TEXTINPUT so characters are not doubled
         if text_menu and event.type == pygame.TEXTINPUT:
@@ -570,7 +579,8 @@ class Menu(WidgetsMixin, SettingsMixin, NavigationMixin, StatsMixin, ProfileMixi
         previous_key = None
         for name in ("settings_menu", "controls_menu", "difficulty_menu", "personal_best_menu",
                      "time_selection_menu", "moves_selection_menu", "user_setup_menu", "user_edit_menu",
-                     "achievements_menu", "customization_menu", "quit_confirmation_menu", "credits_menu"):
+                     "achievements_menu", "customization_menu", "quit_confirmation_menu", "credits_menu",
+                     "multiplayer_menu", "lobby_menu"):
             if previous is not None and getattr(self, name, None) is previous:
                 previous_key = name
         self.pages = {}
@@ -622,6 +632,14 @@ class Menu(WidgetsMixin, SettingsMixin, NavigationMixin, StatsMixin, ProfileMixi
         self.quit_confirmation_menu = self._page("", self._cancel_quit, kind="dialog", width=min(L.content_w, ui.px(560)))
         self._build_quit_dialog(self.quit_confirmation_menu)
 
+        # Built when opened: they show the live lobby state
+        self.multiplayer_menu = self._page("Multiplayer", self._back_to_main, width=min(L.content_w, ui.px(760)),
+                                           motion_select=False)
+        self.lobby_menu = self._page("Lobby", self._back_to_main, width=min(L.content_w, ui.px(1000)))
+        if previous_key in ("multiplayer_menu", "lobby_menu") and getattr(self.game, "mp", None):
+            builder = self._build_lobby_page if previous_key == "lobby_menu" else self._build_multiplayer_page
+            builder(getattr(self, previous_key))
+
         self.main_menu = None
         self.refresh_main_menu_buttons()
 
@@ -669,7 +687,18 @@ class Menu(WidgetsMixin, SettingsMixin, NavigationMixin, StatsMixin, ProfileMixi
         self._spacer(menu, 38)
 
         in_game = self._in_game()
-        if in_game:
+        mp = getattr(self.game, "mp", None)
+        in_match = mp is not None and mp.in_match()
+        in_lobby = self._in_lobby()
+        if in_match:
+            mode_name = self.game_modes.get(self.selected_difficulty, {}).get("name", "")
+            self._custom_button(menu, "Resume", self._play_current_difficulty, inner, ui.px(72),
+                                self._paint_main_primary, button_id="main_primary", meta=mode_name)
+        elif in_lobby:
+            # Single player modes are closed while in a lobby: the lobby is the way back
+            self._custom_button(menu, "Lobby", lambda: self.open_multiplayer(), inner, ui.px(72),
+                                self._paint_main_primary, button_id="main_primary", meta=f"Code {mp.code}")
+        elif in_game:
             mode_name = self.game_modes.get(self.selected_difficulty, {}).get("name", "")
             self._custom_button(menu, "Resume", self._play_current_difficulty, inner, ui.px(72),
                                 self._paint_main_primary, button_id="main_primary", meta=mode_name)
@@ -680,8 +709,15 @@ class Menu(WidgetsMixin, SettingsMixin, NavigationMixin, StatsMixin, ProfileMixi
 
         unlocked, total = self.achievements_manager.get_unlocked_count()
         items = []
-        if in_game:
-            items.append(("Change mode", self._open_difficulty_select, None))
+        if in_match:
+            items.append(("Lobby", lambda: self.open_multiplayer(), f"Code {mp.code}"))
+            items.append(("Leave lobby", self.game.mp_confirm_leave, None))
+        elif in_lobby:
+            items.append(("Leave lobby", self.game.mp_confirm_leave, None))
+        else:
+            if in_game:
+                items.append(("Change mode", self._open_difficulty_select, None))
+            items.append(("Multiplayer", lambda: self.open_multiplayer(), None))
         items += [
             ("Statistics", self._open_personal_best, None),
             ("Achievements", self._open_achievements, f"{unlocked} / {total}"),

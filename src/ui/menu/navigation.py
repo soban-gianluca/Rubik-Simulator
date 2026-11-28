@@ -14,6 +14,11 @@ class NavigationMixin:
     def _in_game(self):
         return bool(self.game and getattr(self.game, "difficulty_change_count", 0) >= 1)
 
+    def _in_lobby(self):
+        """In a multiplayer lobby, or waiting to get into one: single player modes are closed."""
+        mp = getattr(self.game, "mp", None)
+        return mp is not None and (mp.in_lobby() or mp.phase == "waiting")
+
     def _change_menu(self, new_menu):
         self._ensure_built(new_menu)
         old = getattr(self, "current_menu", None)
@@ -190,6 +195,9 @@ class NavigationMixin:
         # close animation is left alone
         # No mode picked yet: the menu is the only thing to show, so it can't be closed
         if self.game and self.game.get_difficulty_change_count() < 1:
+            return
+        # In a lobby between matches there is no game to go back to
+        if self._in_lobby() and not self.game.mp.in_match():
             return
         if not (self.is_animating and not self.is_opening):
             self.toggle()

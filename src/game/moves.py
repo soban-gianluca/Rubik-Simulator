@@ -18,6 +18,10 @@ class MovesMixin:
         # Check if cube is already solved
         if self.cube_solved:
             return False
+
+        # Multiplayer: no moves during the countdown or after finishing
+        if self.mp_blocks_moves():
+            return False
         
         # Check move limit
         if self.move_limit is not None and self.move_counter >= self.move_limit:
@@ -64,6 +68,7 @@ class MovesMixin:
             # Only increment move counter if not scrambling
             if not hasattr(self, 'is_scrambling') or not self.is_scrambling:
                 self.move_counter += 1
+                self.mp_record_move(move_notation)
                 self.debug_print(f"Move {self.move_counter}: {move_notation} (animating)")
                 
                 # Check if we've reached the move limit after incrementing
@@ -79,6 +84,11 @@ class MovesMixin:
         """Undo the last move"""
         # Don't allow undo if animating
         if self.renderer.is_animating:
+            return
+
+        # Multiplayer races share one move count: no undo
+        if self.mp.in_match():
+            self.show_banner("Undo is off in multiplayer")
             return
         
         # Allow undo in limited moves mode even when limit is reached (gives player a chance to recover)
@@ -171,9 +181,9 @@ class MovesMixin:
         self._start_scramble(scramble_sequence)
         self.debug_print(f"Starting fast animated scramble with {num_moves} moves: {' '.join(scramble_sequence)}")
 
-    def _start_scramble(self, scramble_sequence):
+    def _start_scramble(self, scramble_sequence, instant=False):
         """Play a scramble, or apply it at once when "Show scramble animation" is off."""
-        if not self.settings.settings.get("show_scramble_animation", True):
+        if instant or not self.settings.settings.get("show_scramble_animation", True):
             for move in scramble_sequence:
                 self.renderer.rubiks_cube.execute_move(move)
             self.renderer.update_cube_colors()
@@ -273,8 +283,42 @@ class MovesMixin:
         self._menu_shuffle_active = False
         self.renderer.animation_duration = self._menu_shuffle_saved_duration
 
-    def scramble_cube_by_difficulty(self, difficulty):
-        """Scramble the cube based on difficulty level"""
+    def _scramble_sequence_for(self, difficulty, time_limit=None, move_limit=None):
+        """The scramble moves of a mode (None for Free Play). Limited Moves asks the solver,
+        which can take a moment."""
+        import random
+        if difficulty == "freeplay":
+            # Free play: Keep cube solved (no scrambling)
+            return None
+        if difficulty == "easy":
+            return self._random_scramble(5)
+        if difficulty == "medium":
+            return self._random_scramble(10)
+        if difficulty == "hard":
+            # Hard: Random scramble with 30 to 70 moves
+            return self._random_scramble(random.randint(30, 70))
+        if difficulty == "limited_time":
+            # Limited Time: the scramble's own inverse is a solution of the same length, so
+            # capping its length to what an average human can turn in the time guarantees
+            # the cube is solvable within the limit
+            length = 15
+            if time_limit is not None:
+                length = max(1, min(length, int(time_limit * self.AVG_HUMAN_MOVES_PER_SECOND)))
+            return self._random_scramble(length)
+        if difficulty == "limited_moves":
+            # Limited Moves: the solution the game proposes (G key) must fit in the limit, so the
+            # scramble is checked against the solver. Short scrambles keep that check fast.
+            limit = move_limit or 15
+            sequence = self._scramble_solvable_within(limit, min(10, limit))
+            if sequence is None:
+                sequence = self._random_scramble(max(1, min(6, limit)), face_turns_only=True)
+            return sequence
+        # Default case (fallback)
+        return self._random_scramble(20)
+
+    def scramble_cube_by_difficulty(self, difficulty, sequence=None):
+        """Scramble the cube based on difficulty level. A given ``sequence`` (a multiplayer
+        match's shared scramble) is applied at once instead of a new one."""
         # Play a cube sound for scrambling
         self.sound_manager.play_random_cube_sound()
         
@@ -326,50 +370,18 @@ class MovesMixin:
             self.move_limit = game_mode_config["move_limit"]
             self.debug_print(f"Move limit set to {self.move_limit} moves")
         
-        if difficulty == "freeplay":
-            # Free play: Keep cube solved (no scrambling)
-            self.debug_print("Free play mode: Cube ready for practice!")
-        elif difficulty == "easy":
-            # Easy: 5 moves scramble
-            self.animated_scramble_cube(5)
-            self.debug_print("Easy mode: Scramble with 5 moves!")
-        elif difficulty == "medium":
-            # Medium: 10 moves scramble
-            self.animated_scramble_cube(10)
-            self.debug_print("Medium mode: Scramble with 10 moves!")
-        elif difficulty == "hard":
-            # Hard: Random scramble with >30 moves
-            import random
-            scramble_moves = random.randint(30, 70)  # Generate random number between 30-70
-            self.animated_scramble_cube(scramble_moves)
-            self.debug_print(f"Hard mode: Completely random scramble!")
-        elif difficulty == "limited_time":
-            # Limited Time: the scramble's own inverse is a solution of the same length, so
-            # capping its length to what an average human can turn in the time guarantees
-            # the cube is solvable within the limit
-            length = 15
-            if self.time_limit is not None:
-                length = max(1, min(length, int(self.time_limit * self.AVG_HUMAN_MOVES_PER_SECOND)))
-            self.animated_scramble_cube(length)
-            self.debug_print(f"Limited Time mode: Scramble with {length} moves!")
-        elif difficulty == "limited_moves":
-            # Limited Moves: the solution the game proposes (G key) must fit in the limit, so the
-            # scramble is checked against the solver. Short scrambles keep that check fast.
-            limit = self.move_limit or 15
-            sequence = self._scramble_solvable_within(limit, min(10, limit))
-            if sequence is None:
-                sequence = self._random_scramble(max(1, min(6, limit)), face_turns_only=True)
-            self.animated_scramble_cube(len(sequence), sequence)
-            self.debug_print(f"Limited Moves mode: Scramble with {len(sequence)} moves!")
+        if sequence is not None:
+            self._start_scramble(list(sequence), instant=True)
         elif difficulty == "daily_cube":
             # Daily Cube: Same scramble for all players today
             self.animated_daily_scramble_cube(20)
             self.debug_print(f"Daily Cube mode: Using today's daily scramble!")
         else:
-            # Default case (fallback)
-            self.animated_scramble_cube(20)
-            self.debug_print(f"Unknown difficulty '{difficulty}', using default animated scramble!")
-        
+            sequence = self._scramble_sequence_for(difficulty, self.time_limit, self.move_limit)
+            if sequence:
+                self.animated_scramble_cube(len(sequence), sequence)
+            self.debug_print(f"{difficulty}: scramble with {len(sequence or [])} moves")
+
         # Update cube colors and reset game state
         self.renderer.update_cube_colors()
         self.move_counter = 0

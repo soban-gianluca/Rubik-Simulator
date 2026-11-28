@@ -312,7 +312,7 @@ class SettingsMixin:
         vsync_items = graphics.vsync_menu_items()
         vsync_ids = [key for _, key in vsync_items]
         vsync = settings.get("vsync", graphics.DEFAULT_VSYNC)
-        vsync_select = self._dropselect(menu, vsync_items, vsync_ids.index(vsync) if vsync in vsync_ids else 1,
+        vsync_select = self._dropselect(menu, vsync_items, vsync_ids.index(vsync) if vsync in vsync_ids else 0,
                                         self._on_vsync_change, control_w, visible=3, widget_id="graphics_vsync")
         vsync_desc = "Matches the frame rate to the monitor to stop tearing."
         if "adaptive" in vsync_ids:

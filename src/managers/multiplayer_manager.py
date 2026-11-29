@@ -157,7 +157,8 @@ def _clean_listing(meta):
     if (not isinstance(code, str) or len(code) != CODE_LENGTH or any(ch not in CODE_ALPHABET for ch in code)
             or not name or state is None or players is None):
         return None
-    return {"code": code, "name": name, "host": _name(lobby.get("host")), "players": players, "state": state}
+    return {"code": code, "name": name, "host": _name(lobby.get("host")), "players": players, "state": state,
+            "mode": _status(lobby.get("mode"), MODES) or "medium", "ping": _int(lobby.get("ping"), 0, 99999)}
 
 
 def _read_presence(entries):
@@ -256,14 +257,20 @@ class LobbyBrowser:
         self.lobbies = sorted(found.values(), key=lambda l: (l["players"] >= MAX_PLAYERS, l["state"] == "match",
                                                              l["name"].lower(), l["code"]))[:MAX_LISTED]
 
-    def search(self, query):
-        """Lobbies whose name contains the text, ignoring case."""
+    def search(self, query, mode=None, by_players=False, by_ping=False):
+        """Lobbies whose name contains the text (ignoring case) and that play ``mode`` when one is given.
+        ``by_players`` puts the fullest first, ``by_ping`` the lowest ping first; with both, players come first."""
         query = query.strip().lower()[:LOBBY_NAME_MAX]
-        return [l for l in self.lobbies if query in l["name"].lower()]
+        found = [l for l in self.lobbies if query in l["name"].lower() and (mode is None or l["mode"] == mode)]
+        if by_ping:
+            found.sort(key=lambda l: l["ping"] if l["ping"] is not None else 99999)
+        if by_players:
+            found.sort(key=lambda l: -l["players"])
+        return found
 
     def signature(self):
-        return (self.loaded, self.offline, tuple((l["code"], l["name"], l["host"], l["players"], l["state"])
-                                                 for l in self.lobbies))
+        return (self.loaded, self.offline, tuple((l["code"], l["name"], l["host"], l["players"], l["state"],
+                                                 l["mode"], l["ping"]) for l in self.lobbies))
 
 
 class MultiplayerManager:
@@ -550,9 +557,11 @@ class MultiplayerManager:
         state up to date; a guest, a private lobby or leaving the host role withdraws the announcement."""
         meta = None
         if self.is_host() and self.public and self.name:
+            ping = self.latency_ms()
             meta = {"lobby": {"code": self.code, "name": self.name, "host": self._name(), "max": MAX_PLAYERS,
                               "players": max(1, self.connected_count()),
-                              "state": "match" if self.in_match() else "lobby"}}
+                              "state": "match" if self.in_match() else "lobby", "mode": self.mode,
+                              "ping": None if ping is None else int(round(ping, -1))}}  # in steps of 10 ms
         listing = self._listing
         if listing and (meta is None or listing.status == "offline"):
             listing.stop()

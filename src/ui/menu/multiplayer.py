@@ -28,6 +28,9 @@ class MultiplayerMixin:
     mp_host_public = False
     mp_host_error = None
     mp_search = ""
+    mp_filter_mode = None       # only lobbies playing this mode, or None for all
+    mp_sort_players = False
+    mp_sort_ping = False
     _mp_page_sig = None
     _browser_page_sig = None
 
@@ -92,8 +95,9 @@ class MultiplayerMixin:
     def _mp_open_browser(self):
         self.sound_manager.play("menu_select")
         self.mp_search = ""
+        self.mp_filter_mode, self.mp_sort_players, self.mp_sort_ping = None, False, False
         self.mp.browser.open(self.mp.user_id)
-        self._browser_page_sig = (self.mp.browser.signature(), self.mp_search)
+        self._browser_page_sig = self._browser_signature()
         self._build_browser_page(self.lobby_browser_menu)
         self._change_menu(self.lobby_browser_menu)
         self._focus_input(self.lobby_browser_menu, "mp_search_input")
@@ -104,6 +108,21 @@ class MultiplayerMixin:
 
     def _on_mp_search_change(self, value):
         self.mp_search = value
+
+    def _browser_signature(self):
+        return (self.mp.browser.signature(), self.mp_search, self.mp_filter_mode, self.mp_sort_players,
+                self.mp_sort_ping)
+
+    def _mp_set_filter(self, mode):
+        self.sound_manager.play("menu_select")
+        self.mp_filter_mode = mode
+
+    def _mp_toggle_sort(self, kind):
+        self.sound_manager.play("menu_select")
+        if kind == "players":
+            self.mp_sort_players = not self.mp_sort_players
+        else:
+            self.mp_sort_ping = not self.mp_sort_ping
 
     def _mp_join_listed(self, code):
         """Join a lobby picked from the public list."""
@@ -177,7 +196,7 @@ class MultiplayerMixin:
 
     def _mp_update_browser(self):
         """Rebuild the public lobby list when the lobbies or the search text changed, keeping the typing."""
-        sig = (self.mp.browser.signature(), self.mp_search)
+        sig = self._browser_signature()
         if sig == self._browser_page_sig:
             return
         self._browser_page_sig = sig
@@ -340,7 +359,7 @@ class MultiplayerMixin:
         menu.clear()
         width = self.pages[menu]["width"]
         browser = self.mp.browser
-        shown = browser.search(self.mp_search)
+        shown = browser.search(self.mp_search, self.mp_filter_mode, self.mp_sort_players, self.mp_sort_ping)
         loading = not browser.loaded and not browser.offline
         self._spacer(menu, 24)
         self._text(menu, "Lobbies opened to everyone. Private lobbies can only be joined with their code.",
@@ -349,6 +368,34 @@ class MultiplayerMixin:
         self._text(menu, "Search by lobby name", ui.body_font(ui.SIZE_SMALL, bold=True), ui.TEXT)
         self._spacer(menu, 8)
         self._name_field(menu, width, self.mp_search, "mp_search_input", self._on_mp_search_change)
+        self._spacer(menu, 20)
+
+        # Filter by difficulty, sort by players and ping
+        label_f = ui.body_font(ui.SIZE_SMALL, bold=True)
+        self._text(menu, "Difficulty", label_f, ui.TEXT)
+        self._spacer(menu, 8)
+        options = [(None, "All")] + [(m, self.game_modes[m]["name"]) for m in MODES]
+        tab_gap = ui.px(8)
+        tab_w = (width - tab_gap * (len(options) - 1)) // len(options)
+        tabs = menu.add.frame_h(width, ui.px(48), padding=0)
+        tabs._pack_margin_warning = False
+        for i, (value, text) in enumerate(options):
+            if i:
+                tabs.pack(menu.add.horizontal_margin(tab_gap))
+            tabs.pack(self._custom_button(menu, text, lambda v=value: self._mp_set_filter(v), tab_w, ui.px(48),
+                                          self._paint_tab, selected=self.mp_filter_mode == value))
+        self._spacer(menu, 16)
+        self._text(menu, "Sort by", label_f, ui.TEXT)
+        self._spacer(menu, 8)
+        sort_w = (width - tab_gap) // 2
+        sorts = menu.add.frame_h(width, ui.px(48), padding=0)
+        sorts._pack_margin_warning = False
+        for i, (kind, text, on) in enumerate((("players", "Most players", self.mp_sort_players),
+                                              ("ping", "Lowest ping", self.mp_sort_ping))):
+            if i:
+                sorts.pack(menu.add.horizontal_margin(tab_gap))
+            sorts.pack(self._custom_button(menu, text, lambda k=kind: self._mp_toggle_sort(k), sort_w, ui.px(48),
+                                           self._paint_tab, selected=on))
         self._spacer(menu, 20)
 
         # Count (or state) on the left, refresh on the right
@@ -383,7 +430,7 @@ class MultiplayerMixin:
         elif browser.offline:
             self._text(menu, "Check your connection, then press Refresh.", small, ui.MUTED)
         elif not loading and not shown:
-            self._text(menu, "No lobby matches that name." if browser.lobbies else
+            self._text(menu, "No lobby matches the search and filters." if browser.lobbies else
                        "No one has a public lobby open right now. Host one yourself, or press Refresh.", small,
                        ui.MUTED)
         self._spacer(menu, 48)
@@ -634,7 +681,9 @@ class MultiplayerMixin:
         name_f, host_f = ui.body_font(ui.SIZE_BODY, bold=True), ui.body_font(ui.SIZE_SMALL)
         ui.draw_text(surface, ui.ellipsize(lobby["name"], name_f, text_w), name_f, ui.DIM if full else ui.TEXT,
                      (x, rect.centery - ui.px(4)), "bottomleft")
-        ui.draw_text(surface, ui.ellipsize(f"Hosted by {lobby['host']}", host_f, text_w), host_f, ui.MUTED,
+        ping = "" if lobby["ping"] is None else f", {lobby['ping']} ms"
+        info = f"{self.game_modes[lobby['mode']]['name']}, hosted by {lobby['host']}{ping}"
+        ui.draw_text(surface, ui.ellipsize(info, host_f, text_w), host_f, ui.MUTED,
                      (x, rect.centery + ui.px(2)), "topleft")
 
     def _paint_mode_chip(self, surface, rect, d, hovered, focused, disabled):

@@ -106,7 +106,7 @@ class RealtimeClient:
         self._hb_sent = 0.0  # the first heartbeat goes out at once: a latency sample right away
         self._join_ref = self._next_ref()
         payload = {"config": {"broadcast": {"self": False, "ack": False},
-                              "presence": {"key": self.presence_key}, "private": False},
+                              "presence": {"key": self.presence_key, "enabled": True}, "private": False},
                    "access_token": SUPABASE_KEY}
         self._send(self.topic, "phx_join", payload, ref=self._join_ref)
 

@@ -76,10 +76,9 @@ class SoundManager:
             # Load cube movement sound effects
             cube_sfx_dir = resource_path("utils/sfx/cube_sfx")
             self.cube_sounds = []
-            for i in range(1, 7):  # Load cube_sfx_1.mp3 to cube_sfx_6.mp3
-                cube_sound_path = resource_path(f"utils/sfx/cube_sfx/cube_sfx_{i}.mp3")
-                if os.path.exists(cube_sound_path):
-                    self.cube_sounds.append(pygame.mixer.Sound(cube_sound_path))
+            for name in sorted(os.listdir(cube_sfx_dir)):  # every cube_sfx_*.mp3 in the folder
+                if name.endswith(".mp3"):
+                    self.cube_sounds.append(pygame.mixer.Sound(os.path.join(cube_sfx_dir, name)))
 
             self._update_menu_volumes()
             self._update_cube_volumes()

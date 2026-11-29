@@ -72,6 +72,12 @@ class MultiplayerMixin:
             self._mp_was_in_lobby = in_lobby
             self.apply_cube_size()  # lobbies play the 3x3; leaving brings the picked size back
 
+        # The public lobby list is read only while its page is open
+        browser = self.mp.browser
+        if browser.active and not (self.menu.is_active() and self.menu.current_menu is self.menu.lobby_browser_menu):
+            browser.close()
+        browser.poll()
+
         for event in self.mp.poll():
             kind = event[0]
             if kind == "banner":

@@ -93,12 +93,17 @@ class ChatBox:
         self.wait = wait
         self.active = False
         self.text = ""
+        self.caret = 0           # insertion point, between characters of ``text``
+        self.anchor = None       # the other end of the selection (None: nothing selected)
         self.scroll = 0          # messages hidden below, scrolled back with the wheel
         self.opened_at = 0.0
         self.rect = None         # screen rects of the last drawn box and its input field
         self.input_rect = None
         self._blocks = {}        # rendered messages
         self._input_local = None
+        self._view = 0           # pixels of a long draft scrolled out to the left
+        self._drag = False       # the mouse is selecting text
+        self._last_click = 0.0
 
     def open(self):
         if not self.active:
@@ -108,6 +113,7 @@ class ChatBox:
 
     def hide(self):
         self.active = False
+        self._drag = False
         self.rect = self.input_rect = None
 
     # ------------------------------------------------------------ input
@@ -116,32 +122,26 @@ class ChatBox:
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
             if self.input_rect and self.input_rect.collidepoint(event.pos):
                 self.open()
+                self._click(event.pos[0])
                 return True
             inside = bool(self.rect and self.rect.collidepoint(event.pos))
             if not inside:
                 self.active = False  # a click elsewhere goes on to the game
+                self._drag = False
             return self.active and inside
+        if self._drag and event.type == pygame.MOUSEMOTION:
+            self.caret = self._index_at(event.pos[0])
+            self._touch()
+            return True
+        if self._drag and event.type == pygame.MOUSEBUTTONUP and event.button == 1:
+            self._drag = False
+            return True
         if not self.active:
             return False
         if event.type == pygame.TEXTINPUT:
             self._insert(event.text)
         elif event.type == pygame.KEYDOWN:
-            ctrl = event.mod & pygame.KMOD_CTRL
-            if event.key == pygame.K_ESCAPE:
-                self.text = ""
-                self.active = False
-            elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
-                self._send()
-            elif event.key == pygame.K_BACKSPACE:
-                self.text = self.text[:-1]
-                # An emoji can be several characters: drop its joiners and selectors too
-                while self.text and self.text[-1] in "\u200d\ufe0f":
-                    self.text = self.text[:-1]
-            elif event.key == pygame.K_v and ctrl:
-                try:
-                    self._insert(pyperclip.paste() or "")
-                except Exception:
-                    pass
+            self._key(event)
         elif event.type == pygame.MOUSEWHEEL:
             if not (self.rect and self.rect.collidepoint(pygame.mouse.get_pos())):
                 return False
@@ -152,15 +152,152 @@ class ChatBox:
             return False
         return True
 
+    def _key(self, event):
+        ctrl, shift = event.mod & pygame.KMOD_CTRL, event.mod & pygame.KMOD_SHIFT
+        key, sel, n = event.key, self._selection(), len(self.text)
+        if key == pygame.K_ESCAPE:
+            self.text, self.caret, self.anchor = "", 0, None
+            self.active = False
+        elif key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+            self._send()
+        elif key == pygame.K_LEFT:
+            if sel and not shift:
+                self._move(sel[0], False)  # a selection collapses to its left end
+            else:
+                self._move(self._word_left(self.caret) if ctrl else self._prev(self.caret), shift)
+        elif key == pygame.K_RIGHT:
+            if sel and not shift:
+                self._move(sel[1], False)
+            else:
+                self._move(self._word_right(self.caret) if ctrl else self._next(self.caret), shift)
+        elif key == pygame.K_HOME:
+            self._move(0, shift)
+        elif key == pygame.K_END:
+            self._move(n, shift)
+        elif key == pygame.K_BACKSPACE:
+            self._delete(*(sel or (self._word_left(self.caret) if ctrl else self._prev(self.caret), self.caret)))
+        elif key == pygame.K_DELETE:
+            self._delete(*(sel or (self.caret, self._word_right(self.caret) if ctrl else self._next(self.caret))))
+        elif ctrl and key == pygame.K_a:
+            self.anchor, self.caret = 0, n
+        elif ctrl and key in (pygame.K_c, pygame.K_x) and sel:
+            try:
+                pyperclip.copy(self.text[sel[0]:sel[1]])
+            except Exception:
+                pass
+            if key == pygame.K_x:
+                self._delete(*sel)
+        elif ctrl and key == pygame.K_v:
+            try:
+                self._insert(pyperclip.paste() or "")
+            except Exception:
+                pass
+        self._touch()
+
+    # Moving over whole emoji: one can be several characters (joiners, selectors, skin tones)
+    @staticmethod
+    def _joins(ch):
+        return ch in "\u200d\ufe0f" or "\U0001F3FB" <= ch <= "\U0001F3FF"
+
+    def _next(self, i):
+        n = len(self.text)
+        if i >= n:
+            return n
+        i += 1
+        while i < n and (self._joins(self.text[i]) or self.text[i - 1] == "\u200d"):
+            i += 1
+        return i
+
+    def _prev(self, i):
+        if i <= 0:
+            return 0
+        i -= 1
+        while i > 0 and (self._joins(self.text[i]) or self.text[i - 1] == "\u200d"):
+            i -= 1
+        return i
+
+    def _word_left(self, i):
+        while i > 0 and self.text[i - 1] == " ":
+            i -= 1
+        while i > 0 and self.text[i - 1] != " ":
+            i -= 1
+        return i
+
+    def _word_right(self, i):
+        n = len(self.text)
+        while i < n and self.text[i] != " ":
+            i += 1
+        while i < n and self.text[i] == " ":
+            i += 1
+        return i
+
+    def _selection(self):
+        """(start, end) of the selected text, or None."""
+        if self.anchor is None or self.anchor == self.caret:
+            return None
+        return min(self.anchor, self.caret), max(self.anchor, self.caret)
+
+    def _move(self, to, extend):
+        """Move the caret; with ``extend`` the text between the old and new place gets selected."""
+        if extend:
+            if self.anchor is None:
+                self.anchor = self.caret
+        else:
+            self.anchor = None
+        self.caret = to
+
+    def _delete(self, start, end):
+        start, end = min(start, end), max(start, end)
+        self.text = self.text[:start] + self.text[end:]
+        self.caret, self.anchor = start, None
+
+    def _touch(self):
+        self.opened_at = time.time()  # the caret is shown while the player is working with it
+
+    def _index_at(self, x):
+        """The caret position nearest to a screen x in the input field."""
+        if not self.input_rect:
+            return self.caret
+        rel = x - self.input_rect.x - ui.px(14) + self._view
+        best, best_d, i = 0, None, 0
+        while True:
+            d = abs(text_width(self.text[:i]) - rel)
+            if best_d is None or d < best_d:
+                best, best_d = i, d
+            if i >= len(self.text):
+                return best
+            i = self._next(i)
+
+    def _click(self, x):
+        """A click puts the caret there and starts a drag selection; a double click selects the word."""
+        now = time.time()
+        i = self._index_at(x)
+        if now - self._last_click < 0.4 and self.text:
+            lo, hi = i, i
+            while lo > 0 and self.text[lo - 1] != " ":
+                lo -= 1
+            while hi < len(self.text) and self.text[hi] != " ":
+                hi += 1
+            self.anchor, self.caret, self._drag = lo, hi, False
+        else:
+            self.anchor, self.caret, self._drag = i, i, True  # a drag from here selects
+        self._last_click = now
+        self._touch()
+
     def _insert(self, text):
         text = "".join(ch for ch in text.replace("\n", " ") if ch.isprintable() or ch in "\u200d\ufe0f")
-        self.text = (self.text + text)[:CHAT_MAX_LENGTH]
+        sel = self._selection()
+        if sel:
+            self._delete(*sel)
+        text = text[:max(0, CHAT_MAX_LENGTH - len(self.text))]
+        self.text = self.text[:self.caret] + text + self.text[self.caret:]
+        self.caret += len(text)
 
     def _send(self):
         if self.text.strip() and self.wait() > 0:
             return  # rate limited: the draft stays until the countdown ends
         text = " ".join(EMOTICONS.get(word, word) for word in self.text.split())
-        self.text = ""
+        self.text, self.caret, self.anchor = "", 0, None
         self.active = False
         if text:
             self.on_send(text)
@@ -258,17 +395,29 @@ class ChatBox:
         ui.fill_rect(surf, ui.FACE["orange"] if limited else ui.ACCENT, field, rad, width=max(1, ui.px(1.5)))
         tx = field.x + ui.px(14)
         room = field.width - ui.px(28)
+        caret_px = text_width(self.text[:self.caret])
+        total = text_width(self.text)
+        # Scroll a long draft so that the caret stays in view
+        if caret_px - self._view > room:
+            self._view = caret_px - room
+        self._view = max(0, min(self._view, caret_px, max(0, total - room + 2)))
+        h = ui.body_font(REF).get_height()
+        sel = self._selection()
+        if sel:
+            x0 = max(0, text_width(self.text[:sel[0]]) - self._view)
+            x1 = min(room, text_width(self.text[:sel[1]]) - self._view)
+            if x1 > x0:
+                mark = pygame.Surface((x1 - x0, h), pygame.SRCALPHA)
+                mark.fill((*ui.ACCENT, 90))
+                surf.blit(mark, (tx + x0, field.centery - h // 2))
         if self.text:
             text = render(self.text, ui.TEXT)
-            # Long text: show its end, where the caret is
-            shown = pygame.Rect(max(0, text.get_width() - room), 0, min(room, text.get_width()), text.get_height())
+            shown = pygame.Rect(self._view, 0, min(room, text.get_width() - self._view), text.get_height())
             surf.blit(text, (tx, field.centery - text.get_height() // 2), area=shown)
-            caret_x = tx + shown.width
         else:
             ui.draw_text(surf, "Type a message", ui.body_font(REF), ui.DIM, (tx, field.centery), "midleft")
-            caret_x = tx
-        if int((now - self.opened_at) * 2) % 2 == 0:
-            h = ui.body_font(REF).get_height()
+        if not sel and int((now - self.opened_at) * 2) % 2 == 0:
+            caret_x = tx + caret_px - self._view
             pygame.draw.line(surf, ui.TEXT, (caret_x + 1, field.centery - h // 2 + ui.px(3)),
                              (caret_x + 1, field.centery + h // 2 - ui.px(3)), max(1, ui.px(2)))
 

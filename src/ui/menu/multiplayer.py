@@ -1,10 +1,13 @@
 import pygame
 import pyperclip
-from pygame_menu.locals import ALIGN_LEFT
+from pygame_menu.locals import ALIGN_LEFT, ALIGN_RIGHT, POSITION_CENTER
 
-from src.managers.multiplayer_manager import MAX_PLAYERS, MODES, CODE_ALPHABET, CODE_LENGTH
+from src.managers.multiplayer_manager import (MAX_PLAYERS, MODES, CODE_ALPHABET, CODE_LENGTH, LOBBY_NAME_CHARS,
+                                              LOBBY_NAME_MAX, clean_lobby_name)
 from src.ui import ui_style as ui
 from src.ui.menu.common import _batched, _first_arg
+
+MAX_SHOWN = 30  # rows of the public lobby list
 
 QUALITY_ICON = {"good": "wifi", "fair": "wifi-high", "poor": "wifi-low", "offline": "wifi-off"}
 QUALITY_COLOR = {"good": ui.SUCCESS, "fair": ui.ACCENT, "poor": ui.FACE["orange"], "offline": ui.DANGER}
@@ -21,7 +24,12 @@ class MultiplayerMixin:
 
     mp_join_code = ""
     mp_join_error = None
+    mp_host_name = ""
+    mp_host_public = False
+    mp_host_error = None
+    mp_search = ""
     _mp_page_sig = None
+    _browser_page_sig = None
 
     @property
     def mp(self):
@@ -45,11 +53,65 @@ class MultiplayerMixin:
                 self._focus_input(self.multiplayer_menu, "mp_code_input")
         self._mp_page_sig = self._mp_signature()
 
-    def _mp_host(self):
+    def _mp_open_host_form(self):
+        self.sound_manager.play("menu_select")
+        self.mp_host_name = clean_lobby_name(f"{self.user_manager.get_username() or 'My'}'s lobby")
+        self.mp_host_public = False
+        self.mp_host_error = None
+        self._build_host_page(self.host_lobby_menu)
+        self._change_menu(self.host_lobby_menu)
+        self._focus_input(self.host_lobby_menu, "mp_name_input")
+
+    def _on_mp_host_name_change(self, value):
+        self.mp_host_name = value
+
+    def _mp_set_visibility(self, public):
+        self.sound_manager.play("menu_select")
+        self.mp_host_public = public
+        self._build_host_page(self.host_lobby_menu)
+
+    def _mp_host(self, *_):
+        name = clean_lobby_name(self.mp_host_name)
+        if not name:
+            self.mp_host_error = "Enter a name with at least one letter or number."
+            self._build_host_page(self.host_lobby_menu)
+            self._focus_input(self.host_lobby_menu, "mp_name_input")
+            return
         self.sound_manager.play("menu_select")
         self.mp_join_error = None
-        self.mp.host()
+        self.mp.host(name, self.mp_host_public)
         self._build_multiplayer_page(self.multiplayer_menu)
+        self._change_menu(self.multiplayer_menu)
+
+    def _mp_back_to_multiplayer(self):
+        self.sound_manager.play("menu_select")
+        self.mp.browser.close()
+        self._build_multiplayer_page(self.multiplayer_menu)
+        self._change_menu(self.multiplayer_menu)
+
+    def _mp_open_browser(self):
+        self.sound_manager.play("menu_select")
+        self.mp_search = ""
+        self.mp.browser.open(self.mp.user_id)
+        self._browser_page_sig = (self.mp.browser.signature(), self.mp_search)
+        self._build_browser_page(self.lobby_browser_menu)
+        self._change_menu(self.lobby_browser_menu)
+        self._focus_input(self.lobby_browser_menu, "mp_search_input")
+
+    def _mp_refresh_browser(self):
+        self.sound_manager.play("menu_select")
+        self.mp.browser.refresh()
+
+    def _on_mp_search_change(self, value):
+        self.mp_search = value
+
+    def _mp_join_listed(self, code):
+        """Join a lobby picked from the public list."""
+        self.sound_manager.play("menu_select")
+        self.mp_join_error = None
+        self.mp.join(code)
+        self._build_multiplayer_page(self.multiplayer_menu)
+        self._change_menu(self.multiplayer_menu)
 
     def _mp_join(self, *_):
         code = "".join(ch for ch in self.mp_join_code.upper() if not ch.isspace())
@@ -110,11 +172,28 @@ class MultiplayerMixin:
             return None
         players = tuple((p["id"], p["name"], p["connected"], p["status"], _ping_quality(p["ping"]))
                         for p in mp.players.values())
-        return (mp.phase, mp.code, mp.host_id, mp.mode, mp.time_limit, mp.move_limit, players,
+        return (mp.phase, mp.code, mp.name, mp.public, mp.host_id, mp.mode, mp.time_limit, mp.move_limit, players,
                 mp.connection_quality(), self.game._mp_scramble_busy)
+
+    def _mp_update_browser(self):
+        """Rebuild the public lobby list when the lobbies or the search text changed, keeping the typing."""
+        sig = (self.mp.browser.signature(), self.mp_search)
+        if sig == self._browser_page_sig:
+            return
+        self._browser_page_sig = sig
+        menu = self.lobby_browser_menu
+        selected = menu.get_selected_widget()
+        typing = selected is not None and selected.get_id() == "mp_search_input"
+        self._build_browser_page(menu)
+        if typing:
+            self._focus_input(menu, "mp_search_input")
+        self._update_hover(pygame.mouse.get_pos())
 
     def _mp_update_pages(self):
         current = self.current_menu
+        if current is getattr(self, "lobby_browser_menu", None):
+            self._mp_update_browser()
+            return
         if current not in (getattr(self, "multiplayer_menu", None), getattr(self, "lobby_menu", None)):
             return
         sig = self._mp_signature()
@@ -146,14 +225,22 @@ class MultiplayerMixin:
                    ui.body_font(), ui.MUTED)
 
         self._section(menu, "Host")
-        self._text(menu, "Create a lobby, then share its code with the other players.", ui.body_font(ui.SIZE_SMALL),
-                   ui.MUTED)
+        self._text(menu, "Create a private lobby for the players you share its code with, or a public one anyone "
+                         "can find.", ui.body_font(ui.SIZE_SMALL), ui.MUTED)
         self._spacer(menu, 16)
         hosting = busy and mp.host_id == mp.user_id
-        self._button(menu, "Creating the lobby" if hosting else "Host a lobby", self._mp_host if not busy else None,
+        self._button(menu, "Creating the lobby" if hosting else "Host a lobby",
+                     self._mp_open_host_form if not busy else None,
                      w=width, h=ui.px(64), variant="primary", icon_name="users", button_id="mp_host").readonly = busy
 
-        self._section(menu, "Join")
+        self._section(menu, "Public lobbies")
+        self._text(menu, "See the lobbies that other players opened to everyone and join one.",
+                   ui.body_font(ui.SIZE_SMALL), ui.MUTED)
+        self._spacer(menu, 16)
+        self._button(menu, "Browse public lobbies", self._mp_open_browser if not busy else None, w=width,
+                     h=ui.px(60), button_id="mp_browse").readonly = busy
+
+        self._section(menu, "Join with a code")
         label_f = ui.body_font(ui.SIZE_SMALL, bold=True)
         self._text(menu, "Lobby code", label_f, ui.TEXT)
         self._spacer(menu, 8)
@@ -184,6 +271,121 @@ class MultiplayerMixin:
             self._button(menu, "Cancel", self._mp_cancel_join, w=width, h=ui.px(60), button_id="mp_cancel")
         else:
             self._button(menu, "Join lobby", self._mp_join, w=width, h=ui.px(60), button_id="mp_join")
+        self._spacer(menu, 48)
+
+    def _name_field(self, menu, width, default, input_id, onchange, onreturn=None):
+        """A single line field for a lobby name (or the search for one). Only LOBBY_NAME_CHARS can be
+        typed or pasted into it, and at most LOBBY_NAME_MAX of them."""
+        field_h = ui.px(60)
+        field = menu.add.frame_v(width, field_h, padding=0, background_color=ui.SURFACE_2,
+                                 border_width=max(1, ui.px(1.5)), border_color=ui.LINE)
+        field._pack_margin_warning = False
+        text_input = menu.add.text_input(
+            "", default=default, maxchar=LOBBY_NAME_MAX, textinput_id=input_id, onchange=onchange,
+            onreturn=onreturn, valid_chars=list(LOBBY_NAME_CHARS), font_name=ui.FONT_BODY,
+            font_size=ui.fs(ui.SIZE_BODY), font_color=ui.TEXT, input_underline="", copy_paste_enable=True,
+            password=False)
+        text_input._ui_ring_frame = field
+        field.pack(menu.add.vertical_margin(max(0, (field_h - text_input.get_height()) // 2)))
+        field.pack(text_input, align=ALIGN_LEFT, margin=(ui.px(16), 0))
+        return text_input
+
+    @_batched(_first_arg)
+    def _build_host_page(self, menu):
+        menu.clear()
+        width = self.pages[menu]["width"]
+        label_f = ui.body_font(ui.SIZE_SMALL, bold=True)
+        small = ui.body_font(ui.SIZE_SMALL)
+        self._surface(menu, self._text_surface("Host a lobby", ui.display_font(ui.SIZE_H1), ui.TEXT, width))
+        self._spacer(menu, 6)
+        self._text(menu, "Name your lobby and choose who can find it.", ui.body_font(), ui.MUTED)
+        self._spacer(menu, 32)
+
+        self._text(menu, "Lobby name", label_f, ui.TEXT)
+        self._spacer(menu, 8)
+        self._name_field(menu, width, self.mp_host_name, "mp_name_input", self._on_mp_host_name_change, self._mp_host)
+        self._spacer(menu, 8)
+        if self.mp_host_error:
+            self._text(menu, self.mp_host_error, small, ui.DANGER)
+        else:
+            self._text(menu, f"Up to {LOBBY_NAME_MAX} letters, numbers and simple marks.", small, ui.MUTED)
+        self._spacer(menu, 24)
+
+        self._text(menu, "Who can join", label_f, ui.TEXT)
+        self._spacer(menu, 8)
+        gap = ui.px(16)
+        card_w = (width - gap) // 2
+        cards = menu.add.frame_h(width, ui.px(152), padding=0)
+        cards._pack_margin_warning = False
+        for i, (public, title, desc) in enumerate((
+                (False, "Private", "Only players with the lobby code can join."),
+                (True, "Public", "Listed for everyone in the public lobbies page."))):
+            if i:
+                cards.pack(menu.add.horizontal_margin(gap))
+            cards.pack(self._custom_button(menu, title, lambda p=public: self._mp_set_visibility(p), card_w,
+                                           ui.px(152), self._paint_visibility, desc=desc,
+                                           selected=self.mp_host_public == public))
+        self._spacer(menu, 40)
+
+        bw = (width - gap) // 2
+        frame = menu.add.frame_h(width, ui.px(60), padding=0)
+        frame._pack_margin_warning = False
+        frame.pack(self._button(menu, "Back", self._mp_back_to_multiplayer, w=bw, h=ui.px(60)))
+        frame.pack(menu.add.horizontal_margin(gap))
+        frame.pack(self._button(menu, "Create lobby", self._mp_host, w=bw, h=ui.px(60), variant="primary",
+                                button_id="mp_create"))
+
+    @_batched(_first_arg)
+    def _build_browser_page(self, menu):
+        menu.clear()
+        width = self.pages[menu]["width"]
+        browser = self.mp.browser
+        shown = browser.search(self.mp_search)
+        loading = not browser.loaded and not browser.offline
+        self._spacer(menu, 24)
+        self._text(menu, "Lobbies opened to everyone. Private lobbies can only be joined with their code.",
+                   ui.body_font(), ui.MUTED)
+        self._spacer(menu, 24)
+        self._text(menu, "Search by lobby name", ui.body_font(ui.SIZE_SMALL, bold=True), ui.TEXT)
+        self._spacer(menu, 8)
+        self._name_field(menu, width, self.mp_search, "mp_search_input", self._on_mp_search_change)
+        self._spacer(menu, 20)
+
+        # Count (or state) on the left, refresh on the right
+        if browser.offline:
+            status = "Could not reach the server"
+        elif loading:
+            status = "Searching for lobbies"
+        else:
+            status = f"{len(shown)} public {'lobby' if len(shown) == 1 else 'lobbies'}"
+        refresh_w, row_h = ui.px(170), ui.px(52)
+        status_f = ui.body_font(ui.SIZE_BODY, bold=True)
+        status_surf = pygame.Surface((width - refresh_w - ui.px(16), status_f.get_linesize()), pygame.SRCALPHA)
+        ui.draw_text(status_surf, status, status_f, ui.DANGER if browser.offline else ui.TEXT,
+                     (0, status_surf.get_height() // 2), "midleft")
+        header = menu.add.frame_h(width, row_h, padding=0)
+        header._pack_margin_warning = False
+        header.pack(menu.add.surface(status_surf), align=ALIGN_LEFT, vertical_position=POSITION_CENTER)
+        refresh = self._button(menu, "Refresh", self._mp_refresh_browser, w=refresh_w, h=row_h, button_id="mp_refresh")
+        refresh.readonly = loading
+        header.pack(refresh, align=ALIGN_RIGHT, vertical_position=POSITION_CENTER)
+        self._spacer(menu, 16)
+
+        small = ui.body_font(ui.SIZE_SMALL)
+        for lobby in shown[:MAX_SHOWN]:
+            row = self._custom_button(menu, lobby["name"], lambda c=lobby["code"]: self._mp_join_listed(c), width,
+                                      ui.px(76), self._paint_lobby_row, lobby=lobby)
+            row.readonly = lobby["players"] >= MAX_PLAYERS
+            self._spacer(menu, 8)
+        if len(shown) > MAX_SHOWN:
+            self._text(menu, f"Showing the first {MAX_SHOWN}. Type in the search box to narrow the list.", small,
+                       ui.MUTED)
+        elif browser.offline:
+            self._text(menu, "Check your connection, then press Refresh.", small, ui.MUTED)
+        elif not loading and not shown:
+            self._text(menu, "No lobby matches that name." if browser.lobbies else
+                       "No one has a public lobby open right now. Host one yourself, or press Refresh.", small,
+                       ui.MUTED)
         self._spacer(menu, 48)
 
     @_batched(_first_arg)
@@ -302,7 +504,12 @@ class MultiplayerMixin:
         ui.panel(surf, surf.get_rect(), fill=ui.SURFACE, border=ui.LINE, rad=ui.radius(14))
         pad = ui.px(24)
         cap = ui.body_font(ui.SIZE_CAPTION, bold=True)
-        ui.draw_text(surf, "Lobby code", cap, ui.MUTED, (pad, ui.px(18)))
+        if mp.name:
+            name_r = ui.draw_text(surf, ui.ellipsize(mp.name, cap, width // 2), cap, ui.TEXT, (pad, ui.px(18)))
+            ui.draw_text(surf, "Public lobby" if mp.public else "Private lobby", cap, ui.MUTED,
+                         (name_r.right + ui.px(14), ui.px(18)))
+        else:
+            ui.draw_text(surf, "Lobby code", cap, ui.MUTED, (pad, ui.px(18)))
         code_f = ui.mono_font(ui.SIZE_H2, bold=True)
         ui.draw_text(surf, " ".join(mp.code or ""), code_f, ui.ACCENT, (pad, height - ui.px(16)), "bottomleft")
 
@@ -381,6 +588,54 @@ class MultiplayerMixin:
         if ping is not None and q != "offline":
             ui.draw_text(surface, f"{int(ping)} ms", ui.mono_font(ui.SIZE_SMALL), ui.MUTED,
                          (right - ui.px(36), cy), "midright")
+
+    def _paint_visibility(self, surface, rect, d, hovered, focused, disabled):
+        selected = d.get("selected")
+        rad = ui.radius(12)
+        ui.fill_rect(surface, ui.SURFACE_3 if selected else ui.SURFACE_2 if hovered else ui.SURFACE, rect, rad)
+        ui.fill_rect(surface, ui.ACCENT if selected else ui.LINE, rect, rad, width=max(1, ui.px(2 if selected else 1.5)))
+        if focused:
+            ui.focus_ring(surface, rect, rad)
+        pad = ui.px(22)
+        title_f, desc_f = ui.display_font(ui.SIZE_H3), ui.body_font(ui.SIZE_SMALL)
+        # The block is centered as if the description had two lines, so both cards line up
+        block_h = title_f.get_linesize() + ui.px(6) + 2 * desc_f.get_linesize()
+        top = rect.y + (rect.height - block_h) // 2
+        ui.draw_text(surface, d["label"], title_f, ui.TEXT if selected or hovered else (205, 209, 216),
+                     (rect.x + pad, top))
+        y = top + title_f.get_linesize() + ui.px(6)
+        for line in ui.wrap(d["desc"], desc_f, rect.width - 2 * pad)[:3]:
+            ui.draw_text(surface, line, desc_f, ui.MUTED, (rect.x + pad, y))
+            y += desc_f.get_linesize()
+
+    def _paint_lobby_row(self, surface, rect, d, hovered, focused, disabled):
+        lobby = d["lobby"]
+        full = lobby["players"] >= MAX_PLAYERS
+        rad = ui.radius(12)
+        ui.fill_rect(surface, ui.SURFACE_2 if hovered else ui.SURFACE, rect, rad)
+        ui.fill_rect(surface, ui.ACCENT if hovered else ui.LINE, rect, rad, width=max(1, ui.px(1.5)))
+        if focused:
+            ui.focus_ring(surface, rect, rad)
+        x, right = rect.x + ui.px(22), rect.right - ui.px(22)
+
+        # Right side: players, and the state or the join hint
+        count = ui.draw_text(surface, f"{lobby['players']} / {MAX_PLAYERS}", ui.mono_font(ui.SIZE_BODY, bold=True),
+                             ui.MUTED if full else ui.TEXT, (right, rect.centery), "midright")
+        tag_f = ui.body_font(ui.SIZE_SMALL, bold=True)
+        if full:
+            tag, color = "Full", ui.DANGER
+        elif lobby["state"] == "match":
+            tag, color = "In match", ui.FACE["orange"]
+        else:
+            tag, color = ("Join", ui.ACCENT) if hovered else ("Open", ui.SUCCESS)
+        tag_r = ui.draw_text(surface, tag, tag_f, color, (count.left - ui.px(24), rect.centery), "midright")
+
+        text_w = tag_r.left - ui.px(24) - x
+        name_f, host_f = ui.body_font(ui.SIZE_BODY, bold=True), ui.body_font(ui.SIZE_SMALL)
+        ui.draw_text(surface, ui.ellipsize(lobby["name"], name_f, text_w), name_f, ui.DIM if full else ui.TEXT,
+                     (x, rect.centery - ui.px(4)), "bottomleft")
+        ui.draw_text(surface, ui.ellipsize(f"Hosted by {lobby['host']}", host_f, text_w), host_f, ui.MUTED,
+                     (x, rect.centery + ui.px(2)), "topleft")
 
     def _paint_mode_chip(self, surface, rect, d, hovered, focused, disabled):
         mode = d["mode"]

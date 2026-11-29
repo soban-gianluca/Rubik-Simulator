@@ -479,7 +479,8 @@ class Menu(WidgetsMixin, SettingsMixin, NavigationMixin, StatsMixin, ProfileMixi
             return True
         menu = self.current_menu
         text_menu =menu in (getattr(self, "user_setup_menu", None), getattr(self, "user_edit_menu", None),
-                            getattr(self, "multiplayer_menu", None))
+                            getattr(self, "multiplayer_menu", None), getattr(self, "host_lobby_menu", None),
+                            getattr(self, "lobby_browser_menu", None))
 
         # Text inputs read KEYDOWN, ignore TEXTINPUT so characters are not doubled
         if text_menu and event.type == pygame.TEXTINPUT:
@@ -597,7 +598,7 @@ class Menu(WidgetsMixin, SettingsMixin, NavigationMixin, StatsMixin, ProfileMixi
         for name in ("settings_menu", "controls_menu", "difficulty_menu", "personal_best_menu",
                      "time_selection_menu", "moves_selection_menu", "user_setup_menu", "user_edit_menu",
                      "achievements_menu", "customization_menu", "quit_confirmation_menu", "credits_menu",
-                     "multiplayer_menu", "lobby_menu"):
+                     "multiplayer_menu", "lobby_menu", "host_lobby_menu", "lobby_browser_menu"):
             if previous is not None and getattr(self, name, None) is previous:
                 previous_key = name
         self.pages = {}
@@ -653,9 +654,15 @@ class Menu(WidgetsMixin, SettingsMixin, NavigationMixin, StatsMixin, ProfileMixi
         self.multiplayer_menu = self._page("Multiplayer", self._back_to_main, width=min(L.content_w, ui.px(760)),
                                            motion_select=False)
         self.lobby_menu = self._page("Lobby", self._back_to_main, width=min(L.content_w, ui.px(1000)))
-        if previous_key in ("multiplayer_menu", "lobby_menu") and getattr(self.game, "mp", None):
-            builder = self._build_lobby_page if previous_key == "lobby_menu" else self._build_multiplayer_page
-            builder(getattr(self, previous_key))
+        self.host_lobby_menu = self._page("", self._mp_back_to_multiplayer, kind="dialog", width=form_w,
+                                          motion_select=False)
+        self.lobby_browser_menu = self._page("Public lobbies", self._mp_back_to_multiplayer,
+                                             width=min(L.content_w, ui.px(900)), motion_select=False)
+        builders = {"multiplayer_menu": self._build_multiplayer_page, "lobby_menu": self._build_lobby_page,
+                    "host_lobby_menu": self._build_host_page, "lobby_browser_menu": self._build_browser_page}
+        if previous_key in builders and getattr(self.game, "mp", None):
+            builders[previous_key](getattr(self, previous_key))
+            self._browser_page_sig = None
 
         self.main_menu = None
         self.refresh_main_menu_buttons()

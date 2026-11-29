@@ -276,7 +276,7 @@ VSYNC_MODES = {
     "on": ("On", 1),
     "adaptive": ("Adaptive", -1),
 }
-DEFAULT_VSYNC = "on"
+DEFAULT_VSYNC = "off"
 
 _sdl = None
 

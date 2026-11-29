@@ -347,6 +347,116 @@ ACHIEVEMENTS = {
         "secret": False
     },
 
+    # Multiplayer achievements (counted when a match ends, not when the host stops it)
+    "mp_first_match": {
+        "name": "First Contact",
+        "description": "Finish your first multiplayer match",
+        "icon": "utils/icons/achievements/multiplayer/first-contact.png",
+        "category": "multiplayer",
+        "condition_type": "mp_matches",
+        "target": 1,
+        "secret": False
+    },
+    "mp_matches_10": {
+        "name": "Regular",
+        "description": "Finish 10 multiplayer matches",
+        "icon": "utils/icons/achievements/multiplayer/regular.png",
+        "category": "multiplayer",
+        "condition_type": "mp_matches",
+        "target": 10,
+        "secret": False
+    },
+    "mp_matches_50": {
+        "name": "Lobby Veteran",
+        "description": "Finish 50 multiplayer matches",
+        "icon": "utils/icons/achievements/multiplayer/lobby-veteran.png",
+        "category": "multiplayer",
+        "condition_type": "mp_matches",
+        "target": 50,
+        "secret": False
+    },
+    "mp_first_win": {
+        "name": "First Victory",
+        "description": "Win your first multiplayer match",
+        "icon": "utils/icons/achievements/multiplayer/first-victory.png",
+        "category": "multiplayer",
+        "condition_type": "mp_wins",
+        "target": 1,
+        "secret": False
+    },
+    "mp_wins_10": {
+        "name": "Rival",
+        "description": "Win 10 multiplayer matches",
+        "icon": "utils/icons/achievements/multiplayer/rival.png",
+        "category": "multiplayer",
+        "condition_type": "mp_wins",
+        "target": 10,
+        "secret": False
+    },
+    "mp_wins_25": {
+        "name": "Champion",
+        "description": "Win 25 multiplayer matches",
+        "icon": "utils/icons/achievements/multiplayer/champion.png",
+        "category": "multiplayer",
+        "condition_type": "mp_wins",
+        "target": 25,
+        "secret": False
+    },
+    "mp_full_house": {
+        "name": "Full House",
+        "description": "Win a match against 7 other players",
+        "icon": "utils/icons/achievements/multiplayer/full-house.png",
+        "category": "multiplayer",
+        "condition_type": "match_event",
+        "event": "full_house",
+        "secret": False
+    },
+    "mp_photo_finish": {
+        "name": "Photo Finish",
+        "description": "Win a match by less than 1 second over second place",
+        "icon": "utils/icons/achievements/multiplayer/photo-finish.png",
+        "category": "multiplayer",
+        "condition_type": "match_event",
+        "event": "photo_finish",
+        "secret": False
+    },
+    "mp_hat_trick": {
+        "name": "Hat Trick",
+        "description": "Win 3 multiplayer matches in a row",
+        "icon": "utils/icons/achievements/multiplayer/hat-trick.png",
+        "category": "multiplayer",
+        "condition_type": "mp_win_streak",
+        "target": 3,
+        "secret": False
+    },
+    "mp_versatile": {
+        "name": "Versatile",
+        "description": "Win a multiplayer match in every mode",
+        "icon": "utils/icons/achievements/multiplayer/versatile.png",
+        "category": "multiplayer",
+        "condition_type": "mp_win_modes",
+        "target": 5,
+        "secret": False
+    },
+    "mp_podium": {
+        "name": "Podium",
+        "description": "Solve the cube and finish in the top 3 of a match with at least 5 players",
+        "icon": "utils/icons/achievements/multiplayer/podium.png",
+        "category": "multiplayer",
+        "condition_type": "match_event",
+        "event": "podium",
+        "secret": False
+    },
+    "mp_host_10": {
+        "name": "Host with the Most",
+        "description": "Start 10 multiplayer matches as the host",
+        "icon": "utils/icons/achievements/multiplayer/host-with-the-most.png",
+        "category": "multiplayer",
+        "condition_type": "mp_hosted",
+        "target": 10,
+        "secret": False
+    },
+
     # Secret achievements
     "secret_scrambler": {
         "name": "Chaos Theory",
@@ -448,6 +558,46 @@ ACHIEVEMENTS = {
         "hint": "Not every dead end is the end.",
         "secret": True
     },
+    "mp_back_in_race": {
+        "name": "Back in the Race",
+        "description": "Drop out of a multiplayer match, rejoin it and still solve the cube",
+        "icon": "utils/icons/achievements/multiplayer/back-in-the-race.png",
+        "category": "secret",
+        "condition_type": "match_event",
+        "event": "back_in_race",
+        "hint": "Leaving is not always the end of the race.",
+        "secret": True
+    },
+    "mp_heir": {
+        "name": "Heir to the Throne",
+        "description": "Become the host because the previous host left the lobby",
+        "icon": "utils/icons/achievements/multiplayer/heir-to-the-throne.png",
+        "category": "secret",
+        "condition_type": "match_event",
+        "event": "heir",
+        "hint": "Someone has to take the crown.",
+        "secret": True
+    },
+    "mp_lag_warrior": {
+        "name": "Lag Warrior",
+        "description": "Win a multiplayer match with a ping over 200 ms",
+        "icon": "utils/icons/achievements/multiplayer/lag-warrior.png",
+        "category": "secret",
+        "condition_type": "match_event",
+        "event": "lag_warrior",
+        "hint": "A slow connection is no excuse.",
+        "secret": True
+    },
+    "mp_good_sport": {
+        "name": "Good Sport",
+        "description": "Finish last in a match with at least 4 players, 5 times",
+        "icon": "utils/icons/achievements/multiplayer/good-sport.png",
+        "category": "secret",
+        "condition_type": "mp_last_places",
+        "target": 5,
+        "hint": "Someone has to hold up the rest.",
+        "secret": True
+    },
 }
 
 
@@ -469,6 +619,12 @@ STAT_CONDITIONS = {
     "undo_count": lambda s: s.get("undo_count", 0),
     "backgrounds_tried": lambda s: len(s.get("backgrounds_tried", [])),
     "session_minutes": lambda s: s.get("longest_session_minutes", 0),
+    "mp_matches": lambda s: s.get("mp_matches", 0),
+    "mp_wins": lambda s: s.get("mp_wins", 0),
+    "mp_win_streak": lambda s: s.get("mp_best_win_streak", 0),
+    "mp_win_modes": lambda s: len(s.get("mp_win_modes", [])),
+    "mp_hosted": lambda s: s.get("mp_hosted", 0),
+    "mp_last_places": lambda s: s.get("mp_last_places", 0),
 }
 
 
@@ -496,7 +652,14 @@ class AchievementsManager:
                 "longest_session_minutes": 0,
                 "last_daily_date": None,  # UTC date of the last Daily Cube solve
                 "daily_streak": 0,
-                "best_daily_streak": 0
+                "best_daily_streak": 0,
+                "mp_matches": 0,
+                "mp_wins": 0,
+                "mp_win_streak": 0,
+                "mp_best_win_streak": 0,
+                "mp_win_modes": [],  # multiplayer modes with at least one win
+                "mp_hosted": 0,
+                "mp_last_places": 0
             }
         }
         self.data = self.load_data()
@@ -566,7 +729,7 @@ class AchievementsManager:
         
         if condition_type in STAT_CONDITIONS:
             current = STAT_CONDITIONS[condition_type](self.data["stats"])
-        elif condition_type in ["time_under", "moves_under", "solve_event"]:
+        elif condition_type in ["time_under", "moves_under", "solve_event", "match_event"]:
             # For these, we check if the condition was ever met
             current = 1 if self.is_unlocked(achievement_id) else 0
         else:
@@ -689,6 +852,57 @@ class AchievementsManager:
         self.data["stats"][key] = self.data["stats"].get(key, 0) + amount
         self.save_data()
         return self.check_and_unlock()
+
+    def _unlock_events(self, events):
+        return [aid for aid, a in ACHIEVEMENTS.items()
+                if a.get("condition_type") == "match_event" and events.get(a.get("event"))
+                and self.unlock_achievement(aid)]
+
+    def record_match(self, standings, user_id, mode, resumed=False, ping_ms=None):
+        """A multiplayer match ended normally. standings: players ranked, as sent by the host.
+        resumed: the player rejoined this match; ping_ms: their ping when they solved.
+        Returns list of newly unlocked achievements."""
+        ids = [p["id"] for p in standings]
+        if user_id not in ids:
+            return []
+        stats = self.data["stats"]
+        rank, count = ids.index(user_id) + 1, len(standings)
+        solved = standings[rank - 1]["status"] == "solved"
+        won = rank == 1 and solved and count >= 2
+
+        stats["mp_matches"] = stats.get("mp_matches", 0) + 1
+        if won:
+            stats["mp_wins"] = stats.get("mp_wins", 0) + 1
+            stats["mp_win_streak"] = stats.get("mp_win_streak", 0) + 1
+            stats["mp_best_win_streak"] = max(stats.get("mp_best_win_streak", 0), stats["mp_win_streak"])
+            modes = stats.setdefault("mp_win_modes", [])
+            if mode not in modes:
+                modes.append(mode)
+        else:
+            stats["mp_win_streak"] = 0
+        if count >= 4 and rank == count:
+            stats["mp_last_places"] = stats.get("mp_last_places", 0) + 1
+
+        second = standings[1] if count >= 2 else None
+        events = {
+            "full_house": won and count >= 8,
+            "photo_finish": (won and second["status"] == "solved"
+                             and second["time"] - standings[0]["time"] < 1.0),
+            "podium": solved and rank <= 3 and count >= 5,
+            "back_in_race": solved and resumed,
+            "lag_warrior": won and ping_ms is not None and ping_ms > 200,
+        }
+        newly_unlocked = self._unlock_events(events)
+        self.save_data()
+        return newly_unlocked + self.check_and_unlock()
+
+    def record_hosted_match(self):
+        """The player started a multiplayer match as the host. Returns list of newly unlocked achievements."""
+        return self._add_to_stat("mp_hosted")
+
+    def record_became_host(self):
+        """The player took over a lobby whose host left. Returns list of newly unlocked achievements."""
+        return self._unlock_events({"heir": True})
 
     def record_undo(self):
         """The player undid a move. Returns list of newly unlocked achievements."""

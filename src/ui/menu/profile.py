@@ -9,8 +9,10 @@ class ProfileMixin:
     """Player profile: first-run setup and editing the username and region."""
 
     # ================================================================ profile
-    def _open_user_edit(self):
+    def _open_user_edit(self, from_main=False):
+        """Cancel and Save return to the page it was opened from: the main menu or Statistics."""
         self.sound_manager.play("menu_select")
+        self.user_edit_from_main = from_main
         self.user_setup_username = self.user_manager.get_username() or ""
         region = self.user_manager.get_region()
         self.user_setup_region_index = REGIONS.index(region) if region in REGIONS else 0
@@ -22,8 +24,10 @@ class ProfileMixin:
     def needs_user_setup(self) -> bool:
         return not self.user_manager.is_setup_completed()
 
-    def show_user_setup(self):
+    def show_user_setup(self, on_done=None):
+        """on_done opens the page the player asked for; without it, setup ends on the modes page."""
         self.user_setup_active = True
+        self.user_setup_on_done = on_done
         self.user_setup_username = ""
         self.user_setup_region_index = 0
         self.username_error = None
@@ -77,8 +81,11 @@ class ProfileMixin:
                 self.personal_best_manager.sync_all_to_cloud()
 
         self.refresh_main_menu_buttons()
-        self._build_modes_page(self.difficulty_menu)
-        self._change_menu(self.difficulty_menu)
+        if self.user_setup_on_done:
+            self.user_setup_on_done()
+        else:
+            self._build_modes_page(self.difficulty_menu)
+            self._change_menu(self.difficulty_menu)
 
     def _save_user_edit(self):
         username = self.user_setup_username.strip()
@@ -104,7 +111,16 @@ class ProfileMixin:
         self.user_manager.update_user(username, region)
         self.sound_manager.play("menu_apply")
         self.refresh_main_menu_buttons()
-        self._open_personal_best()
+        if self.user_edit_from_main:
+            self._change_menu(self.main_menu)
+        else:
+            self._open_personal_best()
+
+    def _back_from_user_edit(self):
+        if self.user_edit_from_main:
+            self._back_to_main()
+        else:
+            self._back_to_statistics()
 
     def _back_from_user_setup(self):
         self.user_setup_active = False
@@ -169,4 +185,4 @@ class ProfileMixin:
         self.edit_username_input = self._profile_form(
             self.user_edit_menu, "Edit profile", "Your new name also updates the records you already posted.",
             "edit_username_input", self._on_edit_username_change,
-            ("Save", self._save_user_edit), ("Cancel", self._back_to_statistics))
+            ("Save", self._save_user_edit), ("Cancel", self._back_from_user_edit))

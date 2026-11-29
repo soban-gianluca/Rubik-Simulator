@@ -61,7 +61,7 @@ STYLES = [
 STYLE_IDS = [s[0] for s in STYLES] + ["solid"]  # "solid" is only reachable through AUTO_SOLID
 AUTO = "auto"
 AUTO_SOLID = "auto_solid"
-DEFAULT_STYLE = AUTO_SOLID
+DEFAULT_STYLE = AUTO
 
 # Background per game mode when the style is "Match game mode"
 MODE_STYLES = {
@@ -72,6 +72,7 @@ MODE_STYLES = {
     "limited_time": "hills",
     "limited_moves": "daydream",
     "daily_cube": "planet",
+    "roguelike": "dusk",
 }
 
 

@@ -22,11 +22,12 @@ from src.ui.menu.stats import StatsMixin
 from src.ui.menu.profile import ProfileMixin
 from src.ui.menu.drawing import DrawingMixin
 from src.ui.menu.customization import CustomizationMixin
+from src.ui.menu.multiplayer import MultiplayerMixin
 from src import cube_skins
 
 
 class Menu(WidgetsMixin, SettingsMixin, NavigationMixin, StatsMixin, ProfileMixin, CustomizationMixin,
-           DrawingMixin):
+           MultiplayerMixin, DrawingMixin):
     def __init__(self, screen_width, screen_height, game_instance=None):
         self.width = screen_width
         self.height = screen_height
@@ -53,6 +54,8 @@ class Menu(WidgetsMixin, SettingsMixin, NavigationMixin, StatsMixin, ProfileMixi
 
         # Profile form state
         self.user_setup_active = False
+        self.user_setup_on_done = None
+        self.user_edit_from_main = False
         self.user_setup_username = ""
         self.user_setup_region_index = 0
         self.username_error = None
@@ -116,6 +119,7 @@ class Menu(WidgetsMixin, SettingsMixin, NavigationMixin, StatsMixin, ProfileMixi
         self._paint_state = None  # what the custom painted widgets were last drawn with (see _draw_page)
         self.header_back_rect = None
         self.credits_rect = None
+        self.profile_rect = None
         self.update_checker = UpdateChecker()
         self.update_rect = None
         self._skip_pygame_menu_update_once = False
@@ -254,6 +258,12 @@ class Menu(WidgetsMixin, SettingsMixin, NavigationMixin, StatsMixin, ProfileMixi
                 "scramble_moves": 20,
                 "timer_enabled": True,
                 "daily_mode": True,
+            },
+            "roguelike": {
+                "name": "Roguelike Run",
+                "description": "Five timed cubes in a row. Pick a power card between them.",
+                "scramble_moves": 4,
+                "timer_enabled": True,
             }
         }
 
@@ -280,6 +290,13 @@ class Menu(WidgetsMixin, SettingsMixin, NavigationMixin, StatsMixin, ProfileMixi
                     pass
             self._step_scroll()
             self._refresh_achievement_views()
+            self._mp_update_pages()
+            # Entering or leaving a lobby, or a match starting or ending, changes the main menu
+            mp_state = (self.game.mp.phase, self.game.mp.code) if getattr(self.game, "mp", None) else None
+            if mp_state != getattr(self, "_mp_main_state", None):
+                self._mp_main_state = mp_state
+                if self.current_menu is self.main_menu:
+                    self.refresh_main_menu_buttons()
 
         if self.leaderboard_ui_refresh_pending and not self.leaderboard_loading:
             if self.statistics_tab == "global_leaderboard":
@@ -419,6 +436,8 @@ class Menu(WidgetsMixin, SettingsMixin, NavigationMixin, StatsMixin, ProfileMixi
         if self._scroll is None or self._scroll[0] is not sbar:
             value = float(sbar.get_value())
             self._scroll = [sbar, value, value, time.time()]
+            # A hover change repaints the whole page: hold it until the scroll settles
+            self.hover_widget = None
         self._scroll[2] = min(max(self._scroll[2] - amount * ui.px(110), lo), hi)
 
     def _step_scroll(self):
@@ -437,7 +456,8 @@ class Menu(WidgetsMixin, SettingsMixin, NavigationMixin, StatsMixin, ProfileMixi
         lo, hi = sbar.get_minmax()
         sbar._set_slider_position((pos - lo) * (sbar._page_ctrl_length - sbar._page_step) / (hi - lo))
         self._scroll = None if pos == target else [sbar, pos, target, now]
-        self._update_hover(pygame.mouse.get_pos())
+        if self._scroll is None:
+            self._update_hover(pygame.mouse.get_pos())
 
     def handle_event(self, event):
         """Handle an event. Returns True if the menu consumed it."""
@@ -458,7 +478,9 @@ class Menu(WidgetsMixin, SettingsMixin, NavigationMixin, StatsMixin, ProfileMixi
         if self._drag_slider is not None and self._drag_slider_event(event):
             return True
         menu = self.current_menu
-        text_menu =menu in (getattr(self, "user_setup_menu", None), getattr(self, "user_edit_menu", None))
+        text_menu =menu in (getattr(self, "user_setup_menu", None), getattr(self, "user_edit_menu", None),
+                            getattr(self, "multiplayer_menu", None), getattr(self, "host_lobby_menu", None),
+                            getattr(self, "lobby_browser_menu", None))
 
         # Text inputs read KEYDOWN, ignore TEXTINPUT so characters are not doubled
         if text_menu and event.type == pygame.TEXTINPUT:
@@ -475,7 +497,8 @@ class Menu(WidgetsMixin, SettingsMixin, NavigationMixin, StatsMixin, ProfileMixi
 
         if event.type == pygame.MOUSEMOTION:
             self.keyboard_mode = False
-            self._update_hover(event.pos)
+            if self._scroll is None:
+                self._update_hover(event.pos)
         elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
             self.keyboard_mode = False
             if (self.pages.get(menu, {}).get("kind") == "page" and self.header_back_rect
@@ -485,6 +508,10 @@ class Menu(WidgetsMixin, SettingsMixin, NavigationMixin, StatsMixin, ProfileMixi
             if (self.pages.get(menu, {}).get("kind") == "main" and self.credits_rect
                     and self.credits_rect.collidepoint(event.pos)):
                 self._open_credits()
+                return True
+            if (self.pages.get(menu, {}).get("kind") == "main" and self.profile_rect
+                    and self.profile_rect.collidepoint(event.pos)):
+                self._open_user_edit(from_main=True)
                 return True
             if (self.pages.get(menu, {}).get("kind") == "main" and self.update_rect
                     and self.update_rect.collidepoint(event.pos)):
@@ -550,7 +577,7 @@ class Menu(WidgetsMixin, SettingsMixin, NavigationMixin, StatsMixin, ProfileMixi
                 and self.header_back_rect.collidepoint(mouse_pos)):
             hand = True
         elif (self.pages.get(self.current_menu, {}).get("kind") == "main"
-                and any(r and r.collidepoint(mouse_pos) for r in (self.credits_rect, self.update_rect))):
+                and any(r and r.collidepoint(mouse_pos) for r in (self.credits_rect, self.profile_rect, self.update_rect))):
             hand = True
         else:
             widget = self._widget_at(mouse_pos)
@@ -570,7 +597,8 @@ class Menu(WidgetsMixin, SettingsMixin, NavigationMixin, StatsMixin, ProfileMixi
         previous_key = None
         for name in ("settings_menu", "controls_menu", "difficulty_menu", "personal_best_menu",
                      "time_selection_menu", "moves_selection_menu", "user_setup_menu", "user_edit_menu",
-                     "achievements_menu", "customization_menu", "quit_confirmation_menu", "credits_menu"):
+                     "achievements_menu", "customization_menu", "quit_confirmation_menu", "credits_menu",
+                     "multiplayer_menu", "lobby_menu", "host_lobby_menu", "lobby_browser_menu"):
             if previous is not None and getattr(self, name, None) is previous:
                 previous_key = name
         self.pages = {}
@@ -616,11 +644,25 @@ class Menu(WidgetsMixin, SettingsMixin, NavigationMixin, StatsMixin, ProfileMixi
         form_w = min(L.content_w, ui.px(620))
         self.user_setup_menu = self._page("", self._back_from_user_setup, kind="dialog", width=form_w, motion_select=False)
         self._create_user_setup_content()
-        self.user_edit_menu = self._page("", self._back_to_statistics, kind="dialog", width=form_w, motion_select=False)
+        self.user_edit_menu = self._page("", self._back_from_user_edit, kind="dialog", width=form_w, motion_select=False)
         self._create_user_edit_content()
 
         self.quit_confirmation_menu = self._page("", self._cancel_quit, kind="dialog", width=min(L.content_w, ui.px(560)))
         self._build_quit_dialog(self.quit_confirmation_menu)
+
+        # Built when opened: they show the live lobby state
+        self.multiplayer_menu = self._page("Multiplayer", self._back_to_main, width=min(L.content_w, ui.px(760)),
+                                           motion_select=False)
+        self.lobby_menu = self._page("Lobby", self._back_to_main, width=min(L.content_w, ui.px(1000)))
+        self.host_lobby_menu = self._page("", self._mp_back_to_multiplayer, kind="dialog", width=form_w,
+                                          motion_select=False)
+        self.lobby_browser_menu = self._page("Public lobbies", self._mp_back_to_multiplayer,
+                                             width=min(L.content_w, ui.px(900)), motion_select=False)
+        builders = {"multiplayer_menu": self._build_multiplayer_page, "lobby_menu": self._build_lobby_page,
+                    "host_lobby_menu": self._build_host_page, "lobby_browser_menu": self._build_browser_page}
+        if previous_key in builders and getattr(self.game, "mp", None):
+            builders[previous_key](getattr(self, previous_key))
+            self._browser_page_sig = None
 
         self.main_menu = None
         self.refresh_main_menu_buttons()
@@ -669,7 +711,18 @@ class Menu(WidgetsMixin, SettingsMixin, NavigationMixin, StatsMixin, ProfileMixi
         self._spacer(menu, 38)
 
         in_game = self._in_game()
-        if in_game:
+        mp = getattr(self.game, "mp", None)
+        in_match = mp is not None and mp.in_match()
+        in_lobby = self._in_lobby()
+        if in_match:
+            mode_name = self.game_modes.get(self.selected_difficulty, {}).get("name", "")
+            self._custom_button(menu, "Resume", self._play_current_difficulty, inner, ui.px(72),
+                                self._paint_main_primary, button_id="main_primary", meta=mode_name)
+        elif in_lobby:
+            # Single player modes are closed while in a lobby: the lobby is the way back
+            self._custom_button(menu, "Lobby", lambda: self.open_multiplayer(), inner, ui.px(72),
+                                self._paint_main_primary, button_id="main_primary", meta=f"Code {mp.code}")
+        elif in_game:
             mode_name = self.game_modes.get(self.selected_difficulty, {}).get("name", "")
             self._custom_button(menu, "Resume", self._play_current_difficulty, inner, ui.px(72),
                                 self._paint_main_primary, button_id="main_primary", meta=mode_name)
@@ -680,8 +733,15 @@ class Menu(WidgetsMixin, SettingsMixin, NavigationMixin, StatsMixin, ProfileMixi
 
         unlocked, total = self.achievements_manager.get_unlocked_count()
         items = []
-        if in_game:
-            items.append(("Change mode", self._open_difficulty_select, None))
+        if in_match:
+            items.append(("Lobby", lambda: self.open_multiplayer(), f"Code {mp.code}"))
+            items.append(("Leave lobby", self.game.mp_confirm_leave, None))
+        elif in_lobby:
+            items.append(("Leave lobby", self.game.mp_confirm_leave, None))
+        else:
+            if in_game:
+                items.append(("Change mode", self._open_difficulty_select, None))
+            items.append(("Multiplayer", lambda: self.open_multiplayer(), None))
         items += [
             ("Statistics", self._open_personal_best, None),
             ("Achievements", self._open_achievements, f"{unlocked} / {total}"),

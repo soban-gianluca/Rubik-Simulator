@@ -50,15 +50,15 @@ class SettingsManager:
             "show_fps": False,
             "volume": 50,  # Keep this for backward compatibility
             "audio": {
-                "master_volume": 50,
-                "music_volume": 70,
+                "master_volume": 70,
+                "music_volume": 50,
                 "effects_volume": 60,
                 "menu_volume": 50
             },
             "auto_rotate": False,
             "auto_rotate_speed": 0.2,
             "background": "skybox",
-            "background_style": "auto_solid",
+            "background_style": "auto",
             "background_stars": True,
             "antialiasing": "msaa4",
             "vsync": "off",
@@ -68,6 +68,7 @@ class SettingsManager:
             "show_scramble_animation": True,
             "color_scheme": "standard",
             "cube_skin": "classic",
+            "cube_size": 3,
             "difficulty_skyboxes": {
                 "freeplay": "utils/skyboxes/skybox_freeplay.png",
                 "easy": "utils/skyboxes/skybox_easy.jpg",

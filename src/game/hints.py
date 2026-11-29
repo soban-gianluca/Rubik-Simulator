@@ -223,9 +223,9 @@ class HintsMixin:
             not self.game_started):
             return
         
-        # Don't show hints in freeplay, limited_time, or limited_moves modes
+        # Don't show hints in freeplay, limited_time, limited_moves or the Run (it peeks with cards)
         current_difficulty = self.menu.get_selected_difficulty()
-        if current_difficulty in ["freeplay", "limited_time", "limited_moves"]:
+        if current_difficulty in ["freeplay", "limited_time", "limited_moves", "roguelike"]:
             return
         
         current_time = time.time()

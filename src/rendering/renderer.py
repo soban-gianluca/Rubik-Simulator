@@ -3,12 +3,14 @@ from pygame.locals import *
 import numpy as np
 import math
 import time
+import itertools
 from OpenGL.GL import *
 from OpenGL.GLU import *
 from utils.path_helper import resource_path
 from src.rendering import backgrounds
 from src.ui import ui_style as ui
 from src import cube_skins
+from src.rubiks_cube import parse_turn
 
 class Renderer:
     def __init__(self, width=1280, height=720, cube_path="utils/cube.obj"):
@@ -127,45 +129,22 @@ class Renderer:
         if self.is_animating:
             return False  # Already animating
         
-        # Define which cubes belong to each face and rotation axis
-        face_definitions = {
-            'R': {'axis': (1, 0, 0), 'cubes': [(1, y, z) for y in [-1, 0, 1] for z in [-1, 0, 1]]},
-            'L': {'axis': (-1, 0, 0), 'cubes': [(-1, y, z) for y in [-1, 0, 1] for z in [-1, 0, 1]]},
-            'U': {'axis': (0, 1, 0), 'cubes': [(x, 1, z) for x in [-1, 0, 1] for z in [-1, 0, 1]]},
-            'D': {'axis': (0, -1, 0), 'cubes': [(x, -1, z) for x in [-1, 0, 1] for z in [-1, 0, 1]]},
-            'F': {'axis': (0, 0, 1), 'cubes': [(x, y, 1) for x in [-1, 0, 1] for y in [-1, 0, 1]]},
-            'B': {'axis': (0, 0, -1), 'cubes': [(x, y, -1) for x in [-1, 0, 1] for y in [-1, 0, 1]]},
-            # Slice moves
-            'M': {'axis': (-1, 0, 0), 'cubes': [(0, y, z) for y in [-1, 0, 1] for z in [-1, 0, 1]]},  # Middle slice (same direction as L)
-            'E': {'axis': (0, -1, 0), 'cubes': [(x, 0, z) for x in [-1, 0, 1] for z in [-1, 0, 1]]},  # Equatorial slice (same direction as D)
-            'S': {'axis': (0, 0, 1), 'cubes': [(x, y, 0) for x in [-1, 0, 1] for y in [-1, 0, 1]]}   # Standing slice (same direction as F)
-        }
-        
-        if face_name not in face_definitions:
+        # The layer and axis come from the cube model, so every size animates its own layers
+        turn = parse_turn(face_name, self.rubiks_cube.n)
+        if turn is None:
             return False
-        
+        axis, layer, sign = turn
+
         # Set up animation
         self.is_animating = True
         self.animation_start_time = time.time()
         self.animating_face = face_name
-        self.animation_axis = face_definitions[face_name]['axis']
-        
-        # Handle animation direction: face moves vs slice moves need different logic
-        if face_name in ['M', 'E', 'S']:
-            # Slice moves: keep original direction (they weren't flipped in the logic)
-            self.animation_angle_total = 90 if clockwise else -90
-        else:
-            # Face moves: use flipped direction to match the corrected logic
-            self.animation_angle_total = -90 if clockwise else 90
+        self.animation_axis = tuple(1 if i == axis else 0 for i in range(3))
+        self.animation_angle_total = 90 * (sign if clockwise else -sign)
         self.animation_clockwise = clockwise
-        
-        # Find cubes that are part of this face
-        face_cube_positions = face_definitions[face_name]['cubes']
-        self.animation_cubes = []
-        
-        for cube in self.cubes:
-            if cube['grid_pos'] in face_cube_positions:
-                self.animation_cubes.append(cube)
+
+        # Find cubes that are part of this layer
+        self.animation_cubes = [cube for cube in self.cubes if cube['index'][axis] == layer]
         
         return True
     
@@ -220,31 +199,37 @@ class Renderer:
         for slot, orient in landed.items():
             by_slot[slot]['grain_orient'] = orient
 
+    def cubie_scale(self):
+        """Size of one cubie relative to a 3x3 cubie: bigger cubes keep about the same overall size."""
+        return 3.0 / self.rubiks_cube.n
+
+    def cube_half_extent(self):
+        """Distance from the cube's center to its outer sticker surface (for mouse picking)."""
+        n = self.rubiks_cube.n
+        return self.cubie_scale() * ((n - 1) / 2 * self.cube_spacing * 0.85 + 0.8 * 0.27)
+
     def initialize_cubes(self):
-        """Initialize the position and colors for each small cube in the 3x3x3 grid"""
+        """Initialize the position and colors for each small cube in the n x n x n grid"""
         self.cubes = []
-        # Create 3x3x3 grid of cubes
-        scale_factor = 0.85
-        for x in range(-1, 2):
-            for y in range(-1, 2):
-                for z in range(-1, 2):
-                    # Calculate position
-                    position = [
-                        x * self.cube_spacing * scale_factor,
-                        y * self.cube_spacing * scale_factor,
-                        z * self.cube_spacing * scale_factor
-                    ]
-                    
-                    self.cubes.append({
-                        'position': position,
-                        'grid_pos': (x, y, z),  # Store grid position for updates
-                        # Orientation of the piece in this slot, so its grain turns with it
-                        'grain_orient': np.identity(3, dtype=np.float32),
-                    })
+        n = self.rubiks_cube.n
+        # One step between neighboring cubies, in grid_pos units (doubled, centered coordinates)
+        step = self.cube_spacing * 0.85 * self.cubie_scale() / 2
+        for x, y, z in itertools.product(range(n), repeat=3):
+            grid_pos = (2 * x - (n - 1), 2 * y - (n - 1), 2 * z - (n - 1))
+            self.cubes.append({
+                'position': [c * step for c in grid_pos],
+                'grid_pos': grid_pos,  # doubled, centered position (see RubiksCube)
+                'index': (x, y, z),    # layer along each axis
+                # Orientation of the piece in this slot, so its grain turns with it
+                'grain_orient': np.identity(3, dtype=np.float32),
+            })
         self.update_cube_colors()
 
     def update_cube_colors(self):
         """Update cube colors based on current Rubik's cube state and the skin"""
+        if len(self.cubes) != self.rubiks_cube.n ** 3:
+            self.initialize_cubes()  # a cube of another size was put in: rebuild the cubies
+            return
         for cube in self.cubes:
             x, y, z = cube['grid_pos']
             ids = [self.rubiks_cube.get_color_index(x, y, z, face_index) for face_index in range(6)]
@@ -439,6 +424,119 @@ float glyphRaw(float id, vec2 p) {      // ankh, eye of Horus, scarab, feather o
 
 float glyph(float id, vec2 p) { return glyphRaw(id, p * 0.72) / 0.72; }   // symbols drawn 1.4x larger
 
+// Ink that stands out on the sticker: light on dark colors, dark on light ones
+vec3 inkFor(vec3 base, vec3 light, vec3 dark) {
+    return mix(light, dark, step(0.62, dot(base, vec3(0.299, 0.587, 0.114))));
+}
+vec2 rot2(vec2 p, float a) { return vec2(p.x * cos(a) - p.y * sin(a), p.x * sin(a) + p.y * cos(a)); }
+
+float heart(vec2 p) {                   // tip at the origin, about one unit tall
+    p.x = abs(p.x);
+    if (p.y + p.x > 1.0) return length(p - vec2(0.25, 0.75)) - 0.353553;
+    vec2 a = p - vec2(0.0, 1.0);
+    vec2 b = p - 0.5 * max(p.x + p.y, 0.0);
+    return sqrt(min(dot(a, a), dot(b, b))) * sign(p.x - p.y);
+}
+float star5(vec2 p, float r, float rf) {
+    vec2 k1 = vec2(0.809017, -0.587785);
+    vec2 k2 = vec2(-k1.x, k1.y);
+    p.x = abs(p.x);
+    p -= 2.0 * max(dot(k1, p), 0.0) * k1;
+    p -= 2.0 * max(dot(k2, p), 0.0) * k2;
+    p.x = abs(p.x);
+    p.y -= r;
+    vec2 ba = rf * vec2(-k1.y, k1.x) - vec2(0.0, 1.0);
+    float h = clamp(dot(p, ba) / dot(ba, ba), 0.0, r);
+    return length(p - ba * h) * sign(p.y * ba.x - p.x * ba.y);
+}
+float suit(float id, vec2 p) {          // star, spade, heart, diamond, club, crescent moon
+    if (id < 0.5) return star5(p - vec2(0.0, 0.02), 0.3, 0.45);
+    if (id < 1.5) {
+        float lobes = heart(vec2(p.x, 0.17 - p.y) / 0.4) * 0.4;
+        float stem = min(box2(p - vec2(0.0, -0.22), vec2(0.028, 0.09)), box2(p - vec2(0.0, -0.3), vec2(0.09, 0.024)));
+        return min(lobes, stem);
+    }
+    if (id < 2.5) return heart((p - vec2(0.0, -0.25)) / 0.46) * 0.46;
+    if (id < 3.5) return (abs(p.x) * 0.3 + abs(p.y) * 0.21 - 0.063) / 0.3662;
+    if (id < 4.5) {
+        float leaves = min(length(p - vec2(0.0, 0.11)) - 0.105,
+                           min(length(p - vec2(-0.12, -0.05)) - 0.105, length(p - vec2(0.12, -0.05)) - 0.105));
+        float stem = min(box2(p - vec2(0.0, -0.17), vec2(0.028, 0.1)), box2(p - vec2(0.0, -0.27), vec2(0.09, 0.024)));
+        return min(min(leaves, length(p - vec2(0.0, 0.0)) - 0.07), stem);
+    }
+    return max(length(p) - 0.27, -(length(p - vec2(0.12, 0.08)) - 0.23));
+}
+
+// Seven-segment digits: segments a b c d e f g are bits 0..6 of the mask
+float segMask(float v) {
+    if (v < 0.5) return 63.0;
+    if (v < 1.5) return 6.0;
+    if (v < 2.5) return 91.0;
+    if (v < 3.5) return 79.0;
+    if (v < 4.5) return 102.0;
+    if (v < 5.5) return 109.0;
+    if (v < 6.5) return 125.0;
+    if (v < 7.5) return 7.0;
+    if (v < 8.5) return 127.0;
+    return 111.0;
+}
+// Distance to the lit segments (x) and to every segment (y) of digit v; q in sticker units
+vec2 sevenSeg(float v, vec2 q) {
+    float m = segMask(v);
+    float on = 9.0;
+    float full = 9.0;
+    for (int i = 0; i < 7; i++) {
+        vec2 c = vec2(0.0);
+        vec2 h = vec2(0.042, 0.0);
+        if (i == 0) c = vec2(0.0, 0.08);
+        else if (i == 1) { c = vec2(0.05, 0.04); h = vec2(0.0, 0.034); }
+        else if (i == 2) { c = vec2(0.05, -0.04); h = vec2(0.0, 0.034); }
+        else if (i == 3) c = vec2(0.0, -0.08);
+        else if (i == 4) { c = vec2(-0.05, -0.04); h = vec2(0.0, 0.034); }
+        else if (i == 5) { c = vec2(-0.05, 0.04); h = vec2(0.0, 0.034); }
+        float d = box2(q - c, h) - 0.013;
+        full = min(full, d);
+        if (mod(floor(m / exp2(float(i))), 2.0) > 0.5) on = min(on, d);
+    }
+    return vec2(on, full);
+}
+
+float topoHeight(vec2 p, float seed) {
+    return sin(p.x * 3.1 + seed) * 0.5 + sin(p.y * 2.7 + p.x * 1.3 + seed * 1.7) * 0.4
+         + sin((p.x + p.y) * 4.3 + seed * 2.3) * 0.25;
+}
+
+// Voronoi cells with seed points jittered in each grid cell: distance to the nearest border
+// (in cell units) and the id of the cell the point is in
+float voronoiBorder(vec2 x, float seed, out vec2 cellId) {
+    vec2 n = floor(x);
+    vec2 f = x - n;
+    vec2 mg = vec2(0.0);
+    vec2 mr = vec2(0.0);
+    float md = 8.0;
+    for (int j = -1; j <= 1; j++) {
+        for (int i = -1; i <= 1; i++) {
+            vec2 g = vec2(float(i), float(j));
+            vec2 o = vec2(hash21(n + g + seed), hash21(n + g + seed + 17.0)) * 0.8 + 0.1;
+            vec2 r = g + o - f;
+            float d = dot(r, r);
+            if (d < md) { md = d; mr = r; mg = g; }
+        }
+    }
+    md = 8.0;
+    for (int j = -2; j <= 2; j++) {
+        for (int i = -2; i <= 2; i++) {
+            vec2 g = mg + vec2(float(i), float(j));
+            vec2 o = vec2(hash21(n + g + seed), hash21(n + g + seed + 17.0)) * 0.8 + 0.1;
+            vec2 r = g + o - f;
+            vec2 e = r - mr;
+            if (dot(e, e) > 0.00001) md = min(md, dot(0.5 * (mr + r), normalize(e)));
+        }
+    }
+    cellId = n + mg;
+    return md;
+}
+
 // Sticker color (lit) and glow (unlit) for a point p (-0.5..0.5) on a sticker
 void skinColor(int side, vec2 p, vec3 base, vec2 look, float facing, float aa, out vec3 diff, out vec3 emis) {
     float id = stickerIds[side];
@@ -577,6 +675,372 @@ void skinColor(int side, vec2 p, vec3 base, vec2 look, float facing, float aa, o
         float tw = pow(max(0.0, sin(uTime * 2.0 + sector * 1.3 + seed)), 16.0) * 0.4;
         diff = base * fb;
         emis = base * tw * 0.5 + vec3(tw * 0.15);
+    } else if (skinPattern == 14) {    // circuit: traces between pads, with a signal sweeping through
+        vec2 q = p * 5.0 + 2.5;
+        vec2 c = floor(q);
+        vec2 l = q - c - 0.5;
+        // A trace crosses each edge between two cells or not; both cells read the same edge
+        float er = step(0.45, hash21(c + vec2(0.5, 0.0) + seed));
+        float el = step(0.45, hash21(c + vec2(-0.5, 0.0) + seed));
+        float eu = step(0.45, hash21(c + vec2(0.0, 0.5) + seed));
+        float ed = step(0.45, hash21(c + vec2(0.0, -0.5) + seed));
+        float d = 9.0;
+        d = min(d, mix(9.0, box2(l - vec2(0.25, 0.0), vec2(0.25, 0.0)), er));
+        d = min(d, mix(9.0, box2(l + vec2(0.25, 0.0), vec2(0.25, 0.0)), el));
+        d = min(d, mix(9.0, box2(l - vec2(0.0, 0.25), vec2(0.0, 0.25)), eu));
+        d = min(d, mix(9.0, box2(l + vec2(0.0, 0.25), vec2(0.0, 0.25)), ed));
+        float deg = er + el + eu + ed;
+        float w = aa * 5.0;
+        float fine = 1.0 - smoothstep(0.3, 0.8, aa * 9.0);
+        float trace = 1.0 - smoothstep(-w, w, d - 0.11);
+        float ends = step(0.5, deg) * step(deg, 1.5);
+        float pad = ends * (1.0 - smoothstep(-w, w, length(l) - 0.23));
+        float hole = ends * (1.0 - smoothstep(-w, w, length(l) - 0.09)) * fine;
+        float via = step(2.5, deg) * (1.0 - smoothstep(-w, w, length(l) - 0.17));
+        float metal = mix(0.3, max(trace, via), fine);
+        vec3 board = base * (0.26 + 0.06 * hash21(floor(p * 60.0) + seed) * fine);
+        vec3 copper = mix(base, vec3(1.0), 0.4) * 1.1;
+        diff = mix(board, copper, metal);
+        diff = mix(diff, skinAccent, pad * fine);
+        diff = mix(diff, board * 0.4, hole);
+        float s = fract((p.x - p.y) * 0.7 - uTime * 0.3 + hash21(vec2(seed, 3.0)));
+        float pulse = pow(max(0.0, 1.0 - abs(s - 0.5) * 2.0), 10.0);
+        emis = base * max(trace, via) * fine * pulse * 1.1;
+    } else if (skinPattern == 15) {    // deep space: nebula in the sticker color, twinkling stars
+        float n1 = 0.5 + 0.5 * sin(p.x * 3.1 + seed) * sin(p.y * 2.6 - seed * 0.7);
+        float n2 = 0.5 + 0.5 * sin((p.x + p.y) * 4.7 + n1 * 3.0 + seed * 1.9);
+        float neb = smoothstep(0.3, 0.95, n1 * 0.75 + n2 * 0.35);
+        float fine = 1.0 - smoothstep(0.3, 0.8, aa * 40.0);
+        vec2 sc = floor(p * 40.0);
+        float h = hash21(sc + seed);
+        vec2 sl = fract(p * 40.0) - 0.5 - (vec2(hash21(sc + 3.1), hash21(sc + 7.7)) - 0.5) * 0.6;
+        float tw = 0.55 + 0.45 * sin(uTime * (1.5 + h * 3.0) + h * 50.0);
+        float small = step(0.9, h) * exp(-dot(sl, sl) * 40.0) * tw * fine;
+        vec2 bc = floor(p * 7.0);
+        float bh = hash21(bc + seed * 1.3);
+        vec2 bl = fract(p * 7.0) - 0.5 - (vec2(hash21(bc + 5.3), hash21(bc + 9.1)) - 0.5) * 0.5;
+        float flare = exp(-abs(bl.x) * 60.0) * exp(-abs(bl.y) * 10.0) + exp(-abs(bl.y) * 60.0) * exp(-abs(bl.x) * 10.0);
+        float big = step(0.62, bh) * (exp(-dot(bl, bl) * 300.0) + 0.5 * flare)
+                  * (0.75 + 0.25 * sin(uTime * 1.3 + bh * 40.0));
+        diff = base * (0.06 + 0.3 * neb);
+        emis = base * (0.05 + 0.55 * neb * neb) + vec3(small + big) * mix(vec3(1.0), base, 0.25);
+    } else if (skinPattern == 16) {    // topographic map: contour lines, every fifth one bolder
+        float h = topoHeight(p, seed);
+        float e = 0.01;
+        vec2 g = vec2(topoHeight(p + vec2(e, 0.0), seed) - h, topoHeight(p + vec2(0.0, e), seed) - h) / e;
+        float v = h * 5.0;
+        float slope = max(length(g) * 5.0, 0.01);                // lines per sticker unit
+        float dist = abs(fract(v + 0.5) - 0.5) / slope;          // to the nearest line, in sticker units
+        float major = step(abs(mod(floor(v + 0.5), 5.0)), 0.5);
+        float wd = mix(0.006, 0.012, major);
+        float line = (1.0 - smoothstep(wd - aa, wd + aa, dist)) * (1.0 - smoothstep(0.3, 0.8, aa * slope * 2.0));
+        vec3 paper = base * (0.86 + 0.2 * smoothstep(-0.8, 0.8, h));
+        diff = mix(paper, mix(base * 0.3, skinAccent, 0.5), line * mix(0.6, 0.95, major));
+    } else if (skinPattern == 17) {    // blueprint: drafting grid with a technical drawing of a flange
+        vec3 ink = inkFor(base, mix(base, vec3(1.0), 0.82), base * 0.28);
+        vec3 paper = base * 0.8;
+        float fine = 1.0 - smoothstep(0.3, 0.8, aa * 16.0);
+        vec2 g1 = abs(fract(p * 16.0 + 0.5) - 0.5) / 16.0;
+        vec2 g2 = abs(fract(p * 4.0 + 0.5) - 0.5) / 4.0;
+        float minor = (1.0 - smoothstep(0.0, 0.0015 + aa, min(g1.x, g1.y))) * fine;
+        float major = 1.0 - smoothstep(0.0, 0.0025 + aa, min(g2.x, g2.y));
+        float sw = 0.006;
+        float r = length(p);
+        float dd = abs(r - 0.27);                                         // outer rim
+        dd = min(dd, abs(r - 0.1));                                        // bore
+        vec2 bp = abs(p) - vec2(0.13);
+        dd = min(dd, abs(length(bp) - 0.035));                             // four bolt holes
+        float dash = step(0.4, fract((p.x + p.y) * 14.0));
+        float centre = min(abs(p.x), abs(p.y)) + (1.0 - dash) * 0.05 + step(0.36, max(abs(p.x), abs(p.y)));
+        float dim = max(abs(p.y + 0.37), abs(p.x) - 0.27);                // dimension line under the part
+        dim = min(dim, max(abs(abs(p.x) - 0.27), abs(p.y + 0.37) - 0.035));
+        float draw = 1.0 - smoothstep(sw - aa, sw + aa, min(dd, dim));
+        draw = max(draw, (1.0 - smoothstep(0.003 - aa, 0.003 + aa, centre)) * 0.8);
+        diff = mix(paper, ink, max(max(minor * 0.22, major * 0.4), draw * 0.95));
+    } else if (skinPattern == 18) {    // terrazzo: chips of stone in every color, set in the sticker
+        vec2 q = p * 4.0 + 2.0;
+        vec2 c = floor(q);
+        vec2 l = q - c - 0.5;
+        float h = hash21(c + seed);
+        vec2 o = (vec2(hash21(c + 1.3 + seed), hash21(c + 2.9 + seed)) - 0.5) * 0.16;
+        vec2 r = rot2(l - o, h * 6.2832);
+        float a = atan(r.y, r.x);
+        float sz = 0.14 + 0.16 * hash21(c + 4.1 + seed);
+        float rad = sz * (1.0 + 0.25 * sin(a * 3.0 + h * 20.0) + 0.12 * sin(a * 5.0 + h * 9.0));
+        float d = (length(r * vec2(1.0, 1.4)) - rad) / 4.0;
+        float chip = step(0.25, hash21(c + 6.7 + seed)) * (1.0 - smoothstep(-aa, aa, d));
+        float k = hash21(c + 5.7 + seed);
+        vec3 chipCol = hsv2rgb(hash21(c + 8.3 + seed), 0.55, 0.85);
+        chipCol = mix(chipCol, vec3(0.94, 0.93, 0.89), step(k, 0.25));
+        chipCol = mix(chipCol, vec3(0.14, 0.14, 0.15), step(k, 0.4) * step(0.25, k));
+        float fine = 1.0 - smoothstep(0.3, 0.8, aa * 45.0);
+        float hs = hash21(floor(p * 45.0) + seed * 1.7);
+        vec3 bg = mix(base, vec3(1.0), 0.1) * (0.95 + 0.06 * hash21(floor(p * 90.0) + seed) * fine);
+        bg = mix(bg, vec3(0.15), step(0.94, hs) * fine * 0.8);
+        bg = mix(bg, vec3(0.97), step(hs, 0.05) * fine * 0.8);
+        diff = mix(bg, chipCol, chip);
+    } else if (skinPattern == 19) {    // carbon fibre: 2x2 twill; each tow shines along its own direction
+        vec2 q = p * 10.0;
+        vec2 c = floor(q);
+        vec2 f = q - c;
+        float dir = step(2.0, mod(c.x + c.y, 4.0));             // 0: tow along x, 1: along y
+        float across = mix(f.y, f.x, dir);
+        float along = mix(f.x, f.y, dir);
+        float fine = 1.0 - smoothstep(0.3, 0.8, aa * 14.0);
+        float tow = mix(0.62, pow(sin(3.14159 * across), 0.6) * smoothstep(0.0, 0.1, along) * smoothstep(1.0, 0.9, along), fine);
+        float sheen = 0.55 + 0.9 * mix(abs(look.y), abs(look.x), dir);
+        diff = base * (0.16 + 0.5 * tow * sheen);
+        emis = base * 0.12 * tow * sheen * sheen;
+    } else if (skinPattern == 20) {    // champagne: streams of bubbles rising through the color
+        float col = floor(p.x * 6.0 + 3.0);
+        float hc = hash21(vec2(col, seed));
+        float y = p.y * 6.0 - uTime * (0.5 + 0.7 * hc) + hc * 10.0;
+        float cell = floor(y);
+        vec2 l = vec2(fract(p.x * 6.0 + 3.0) - 0.5, fract(y) - 0.5);
+        float hb = hash21(vec2(cell, col) + seed);
+        vec2 o = vec2((hash21(vec2(cell + 3.3, col) + seed) - 0.5) * 0.3 + 0.06 * sin(y * 2.0 + col), 0.0);
+        float rad = 0.1 + 0.18 * hash21(vec2(cell + 5.9, col) + seed);
+        float present = step(0.35, hb);
+        float w = aa * 6.0;
+        float fine = 1.0 - smoothstep(0.3, 0.8, aa * 10.0);
+        float d = length(l - o) - rad;
+        float inside = present * (1.0 - smoothstep(-w, w, d)) * fine;
+        float rim = present * (1.0 - smoothstep(0.0, 0.06 + w, abs(d))) * fine;
+        float glint = present * (1.0 - smoothstep(-w, w, length(l - o - vec2(-0.35, 0.35) * rad) - rad * 0.28)) * fine;
+        vec3 liquid = base * (0.72 + 0.35 * (p.y + 0.5));
+        vec3 fizz = inkFor(base, mix(base, vec3(1.0), 0.7), base * 0.55);
+        diff = mix(liquid, mix(base, vec3(1.0), 0.35), inside * 0.4);
+        diff = mix(diff, fizz, rim * 0.85);
+        emis = vec3(glint * 0.55);
+    } else if (skinPattern == 21) {    // crown jewels: velvet, gold filigree, a cut jewel in the middle
+        vec2 q = abs(p);
+        float d = abs(rrect(p, 0.41, 0.08)) - 0.012;                      // frame
+        d = min(d, abs(q.x + q.y - 0.25) - 0.012);                         // diamond
+        d = min(d, abs(length(q - vec2(0.27)) - 0.06) - 0.011);            // corner scrolls
+        d = min(d, length(q - vec2(0.0, 0.33)) - 0.024);                   // studs at the middle of each side
+        d = min(d, length(q - vec2(0.33, 0.0)) - 0.024);
+        d = min(d, max(abs(q.x - q.y) - 0.011, max(q.x + q.y - 0.43, 0.27 - q.x - q.y)));   // rays to the corners
+        float gold = 1.0 - smoothstep(-aa, aa, d);
+        float edge = 1.0 - smoothstep(-aa, aa, d - 0.018);                 // dark outline around the gold
+        float fine = 1.0 - smoothstep(0.3, 0.8, aa * 60.0);
+        vec3 velvet = base * (0.6 + 0.5 * (1.0 - facing)) * (0.93 + 0.1 * hash21(floor(p * 120.0) + seed) * fine);
+        vec3 metal = skinAccent * (0.75 + 0.45 * smoothstep(-0.4, 0.4, p.x - p.y + look.x - look.y));
+        float a = atan(p.y, p.x);
+        float sector = floor((a + 3.14159) / 0.785398);
+        float jewel = 1.0 - smoothstep(-aa, aa, abs(p.x) + abs(p.y) - 0.1);
+        float facet = 0.7 + 0.6 * hash21(vec2(sector, id * 3.1));
+        float tw = pow(max(0.0, sin(uTime * 1.8 + sector * 1.7 + seed)), 20.0);
+        diff = mix(velvet, velvet * 0.35, edge * (1.0 - gold));
+        diff = mix(diff, metal, gold);
+        diff = mix(diff, mix(base, vec3(1.0), 0.15) * facet, jewel);
+        emis = (base * 0.35 + vec3(0.5)) * tw * jewel + skinAccent * 0.12 * gold * tw;
+    } else if (skinPattern == 22) {    // card suits: a symbol per color on card stock with a printed border
+        vec3 ink = inkFor(base, vec3(0.97, 0.95, 0.9), vec3(0.07, 0.07, 0.09));
+        float d = suit(id, p);
+        float inside = 1.0 - smoothstep(-aa, aa, d);
+        float shadow = 1.0 - smoothstep(-aa, aa, suit(id, p - vec2(0.014, -0.014)));
+        float border = 1.0 - smoothstep(-aa, aa, abs(rrect(p, 0.4, 0.07)) - 0.007);
+        float fine = 1.0 - smoothstep(0.3, 0.8, aa * 60.0);
+        vec3 card = base * (0.96 + 0.06 * sin(p.x * 180.0) * sin(p.y * 180.0) * fine);
+        diff = mix(card * (1.0 - 0.3 * shadow), ink, max(inside, border * 0.55));
+    } else if (skinPattern == 23) {    // confetti: paper flecks in every color, turning over in place
+        vec2 q = p * 4.0 + 2.0;
+        vec2 c = floor(q);
+        vec2 l = q - c - 0.5;
+        float h = hash21(c + seed);
+        vec2 o = (vec2(hash21(c + 1.3 + seed), hash21(c + 3.7 + seed)) - 0.5) * 0.24;
+        vec2 r = rot2(l - o, h * 6.2832 + uTime * (0.3 + 0.5 * h));
+        float flip = cos(uTime * (1.0 + 1.5 * hash21(c + 2.2 + seed)) + h * 30.0);
+        float sx = max(abs(flip), 0.2);
+        float strip = box2(vec2(r.x / sx, r.y), vec2(0.25, 0.09)) * sx;
+        float disc = length(vec2(r.x / sx, r.y)) * sx - 0.14;
+        float d = mix(strip, disc, step(0.7, hash21(c + 9.4 + seed))) / 4.0;
+        float piece = step(0.3, hash21(c + 6.1 + seed)) * (1.0 - smoothstep(-aa, aa, d));
+        float foil = step(0.85, hash21(c + 4.8 + seed));
+        vec3 paper = mix(hsv2rgb(hash21(c + 4.4 + seed), 0.7, 1.0), vec3(1.0, 0.8, 0.35), foil);
+        paper *= 0.7 + 0.3 * step(0.0, flip);                    // the back of each fleck is darker
+        diff = mix(base, paper, piece);
+        emis = vec3(1.0, 0.85, 0.5) * piece * foil * pow(max(0.0, flip), 8.0) * 0.5;
+    } else if (skinPattern == 24) {    // on air: radio rings spreading out from the middle
+        float r = length(p);
+        float ph = r * 9.0 - uTime * 1.1 + hash21(vec2(seed, 1.0)) * 3.0;
+        float wave = abs(fract(ph) - 0.5);
+        float w = aa * 9.0;
+        float crest = 1.0 - smoothstep(0.07 - w, 0.07 + w, wave);
+        float fade = 1.0 - smoothstep(0.12, 0.56, r);
+        float fine = 1.0 - smoothstep(0.3, 0.8, aa * 9.0);
+        crest = mix(0.25, crest, fine) * fade;
+        float mast = 1.0 - smoothstep(-aa, aa, r - 0.05);
+        float beat = 0.8 + 0.2 * sin(uTime * 3.0 + seed);
+        diff = base * (0.38 + 0.2 * fade) + base * crest * 0.35;
+        emis = base * (crest * 1.1 + mast) * beat + vec3(mast * 0.3);
+    } else if (skinPattern == 25) {    // stained glass: panes in lead, lit from behind
+        vec2 cellId;
+        float md = voronoiBorder(p * 3.2 + vec2(seed * 0.37, seed * 0.61), seed, cellId);
+        float hc = hash21(cellId + seed);
+        float w = aa * 3.2;
+        float lead = 1.0 - smoothstep(0.035 - w, 0.035 + w, md);
+        float frame = smoothstep(-aa, aa, max(abs(p.x), abs(p.y)) - 0.455);
+        lead = max(lead, frame);
+        vec3 glass = base * (0.72 + 0.45 * hc) * (0.95 + 0.06 * wob(p * 6.0, seed));
+        glass = mix(glass, hsv2rgb(hash21(cellId + 3.3), 0.6, 1.0) * dot(base, vec3(0.333)), 0.12);
+        vec3 metal = skinAccent * (0.8 + 0.5 * smoothstep(0.0, 0.035, md) * (1.0 - frame));
+        diff = mix(glass * 0.55, metal, lead);
+        emis = glass * (0.28 + 0.3 * hc) * (0.55 + 0.45 * facing) * (1.0 - lead);
+    } else if (skinPattern == 26) {    // snail shell: a logarithmic spiral with growth lines
+        vec2 c = p - vec2(0.03, 0.02);
+        float r = max(length(c), 0.003);
+        float a = atan(c.y, c.x);
+        float s = (log(r) / 0.18 - a) / 6.2832;                   // +1 per whorl outwards
+        float f = fract(s);
+        float dens = aa / (r * 0.18 * 6.2832);                    // whorls per pixel
+        float fine = 1.0 - smoothstep(0.2, 0.6, dens);
+        float tube = mix(0.6, pow(sin(3.14159 * f), 0.6), fine);
+        float suture = (1.0 - smoothstep(0.0, 0.07, min(f, 1.0 - f))) * fine;
+        float gfine = 1.0 - smoothstep(0.2, 0.6, aa * 40.0 / (r * 6.2832));
+        float growth = (1.0 - smoothstep(0.0, 0.35, abs(sin(a * 20.0 + s * 3.0)))) * gfine;
+        vec3 shell = base * (0.5 + 0.6 * tube) * (1.0 - 0.12 * growth);
+        diff = mix(shell, skinAccent, suture * 0.85);
+    } else if (skinPattern == 27) {    // sunrise: a striped neon sun over a grid floor rolling towards you
+        float horizon = -0.12;
+        float dy = horizon - p.y;                                   // depth below the horizon
+        float t = uTime * 0.5;
+        // Sky and sun
+        float r = length(p - vec2(0.0, horizon));
+        float sun = (1.0 - smoothstep(-aa, aa, r - 0.3)) * smoothstep(-aa, aa, -dy);
+        float k = clamp((p.y - horizon) / 0.3, 0.0, 1.0);           // 0 at the horizon, 1 at the top of the sun
+        float edge = (0.5 - abs(fract(k * 6.0) - 0.5)) / 6.0 * 0.3; // to the nearest band edge, in sticker units
+        float gap = max(0.0, 0.55 - k) * 0.07;                      // slits widen towards the horizon
+        sun *= mix(1.0, smoothstep(gap - aa, gap + aa, edge), step(1e-4, gap));
+        vec3 sunCol = mix(base, vec3(1.0), 0.35 * k);
+        vec3 sky = base * (0.12 + 0.25 * smoothstep(0.5, 0.0, p.y - horizon));
+        float halo = exp(-max(r - 0.3, 0.0) * 14.0) * smoothstep(-aa, aa, -dy);
+        // Grid floor: rows recede to the horizon and roll towards the viewer
+        float g = max(dy, 1e-3);
+        float depth = 0.9 / g;
+        float rowSpan = g * g / 0.9;                                // screen distance between rows
+        float rows = (1.0 - smoothstep(0.004, 0.004 + aa, abs(fract(depth + t + 0.5) - 0.5) * rowSpan))
+                   * smoothstep(aa * 2.0, aa * 6.0, rowSpan);
+        float colSpan = g / 0.95;
+        float cols = (1.0 - smoothstep(0.004, 0.004 + aa, abs(fract(p.x / colSpan + 0.5) - 0.5) * colSpan))
+                   * smoothstep(aa * 2.0, aa * 6.0, colSpan);
+        float grid = max(rows, cols) * smoothstep(-aa, aa, dy);
+        float mist = (1.0 - smoothstep(0.0, 0.12, dy)) * smoothstep(-aa, aa, dy);   // glow along the horizon
+        diff = mix(sky, sunCol, sun);
+        diff = mix(diff, base * 0.1, smoothstep(-aa, aa, dy));
+        emis = sunCol * sun * 0.45 + base * (halo * 0.35 + grid * 0.95 + mist * 0.3);
+    } else if (skinPattern == 28) {    // number cruncher: columns of digits, a bright head running down each
+        vec2 g = p * 4.0 + 2.0;
+        vec2 c = floor(g);
+        vec2 q = (fract(g) - 0.5) * 0.25;                          // sticker units inside the cell
+        q.x += q.y * 0.18;                                          // italic
+        float hc = hash21(vec2(c.x, seed));
+        float tick = floor(uTime * (0.6 + hc) + hc * 7.0);          // the column's digits change now and then
+        float v = floor(hash21(c + seed + tick * 0.37) * 10.0);
+        vec2 sd = sevenSeg(v, q);
+        float lit = 1.0 - smoothstep(-aa, aa, sd.x);
+        float ghost = 1.0 - smoothstep(-aa, aa, sd.y);
+        float head = fract(uTime * (0.25 + 0.2 * hc) + hc);         // 0 at the top row, 1 past the bottom
+        float behind = fract(head - (3.5 - c.y) / 4.0);             // how long since the head passed this row
+        float glow = 0.35 + 0.65 * exp(-behind * 5.0);
+        diff = mix(base * 0.32, base * 0.5, ghost * 0.6);
+        diff = mix(diff, mix(base, vec3(1.0), 0.15), lit);
+        emis = base * lit * glow * 0.7;
+    } else if (skinPattern == 29) {    // zen garden: raked sand flowing around one or two stones
+        vec2 s1 = (vec2(hash21(vec2(seed, 1.0)), hash21(vec2(seed, 2.0))) - 0.5) * 0.36;
+        float r1 = 0.09 + 0.05 * hash21(vec2(seed, 3.0));
+        vec2 s2 = (vec2(hash21(vec2(seed, 4.0)), hash21(vec2(seed, 5.0))) - 0.5) * 0.6;
+        float r2 = 0.05 + 0.03 * hash21(vec2(seed, 6.0));
+        float two = step(0.5, hash21(vec2(seed, 7.0))) * step(r1 + r2 + 0.12, length(s2 - s1));
+        float d1 = length(p - s1) - r1;
+        float d2 = mix(9.0, length(p - s2) - r2, two);
+        float dst = min(d1, d2);
+        float ring = 0.06;
+        float near = 1.0 - smoothstep(0.15, 0.24, dst);             // rings around the stones, straight lines elsewhere
+        float phase = mix(p.y, dst, near) / ring;
+        float fine = 1.0 - smoothstep(0.3, 0.8, aa / ring * 1.2);
+        float groove = mix(0.5, 0.5 + 0.5 * cos(phase * 6.2832), fine);
+        float sh1 = length(p - s1 - vec2(0.022, -0.026)) - r1;
+        float sh2 = mix(9.0, length(p - s2 - vec2(0.022, -0.026)) - r2, two);
+        float shadow = 1.0 - smoothstep(0.0, 0.05, min(sh1, sh2));
+        vec3 sand = base * (0.74 + 0.34 * groove) * (1.0 - 0.3 * shadow);
+        // Each stone shaded as a smooth pebble lit from the upper left
+        vec2 sc = d1 < d2 ? s1 : s2;
+        float sr = d1 < d2 ? r1 : r2;
+        vec2 lr = (p - sc) / sr;
+        vec3 sn = normalize(vec3(lr, sqrt(max(0.0, 1.0 - dot(lr, lr)))));
+        float light = clamp(dot(sn, normalize(vec3(-0.5, 0.6, 0.7))), 0.0, 1.0);
+        vec3 stone = skinAccent * (0.45 + 0.75 * light) + vec3(pow(light, 24.0) * 0.35);
+        diff = mix(sand, stone, 1.0 - smoothstep(-aa, aa, dst));
+    } else if (skinPattern == 30) {    // tiger stripes: broken, tapered dark stripes over fur
+        // Bold bands across the body with a gentle sway; each band swells and thins to pointed tips
+        float v = p.x * 4.2 + 0.35 * sin(p.y * 4.5 + seed) + 0.12 * sin(p.y * 10.0 + seed * 2.1) + seed * 0.13;
+        float k = floor(v);
+        float hw = 0.3 * cos(p.y * 2.6 + k * 1.7 + seed) - 0.04 + 0.05 * sin(p.y * 9.0 + k * 2.3);
+        float wv = aa * 5.0;
+        float stripe = 1.0 - smoothstep(hw - wv, hw + wv, abs(fract(v) - 0.5));
+        float fine = 1.0 - smoothstep(0.3, 0.8, aa * 60.0);
+        float hair = hash21(floor(vec2(p.x * 90.0, p.y * 18.0 + p.x * 2.0)) + seed);
+        vec3 fur = base * (0.88 + 0.3 * (0.5 - abs(p.x)) + 0.12 * (hair - 0.5) * fine);
+        diff = mix(fur, mix(skinAccent, base * 0.15, 0.3), stripe * 0.92);
+    } else if (skinPattern == 31) {    // lunar cycle: a cratered moon per sticker, each color in its own phase
+        float R = 0.42;
+        vec2 q = p / R;
+        float disk = 1.0 - smoothstep(-aa, aa, length(p) - R);
+        vec3 n = vec3(q, sqrt(max(0.0, 1.0 - dot(q, q))));
+        float ph = (id - 2.5) * 0.55 + 0.25 * sin(uTime * 0.08 + seed);   // never thinner than a half moon
+        float lit = smoothstep(-0.08, 0.12, dot(n, normalize(vec3(sin(ph), 0.25, cos(ph)))));
+        float surf = 1.0 - 0.25 * smoothstep(0.55, 0.8, 0.5 + 0.5 * wob(q * 0.9 + vec2(seed), seed));   // maria
+        for (int i = 0; i < 6; i++) {
+            float fi = float(i);
+            vec2 cc = (vec2(hash21(vec2(seed + fi, 1.3)), hash21(vec2(seed + fi, 2.7))) - 0.5) * 1.3;
+            float cr = 0.08 + 0.12 * hash21(vec2(seed + fi, 4.1));
+            float d = length(q - cc);
+            surf *= 1.0 - 0.22 * (1.0 - smoothstep(cr * 0.75, cr, d));
+            surf += 0.15 * (1.0 - smoothstep(0.0, 0.05, abs(d - cr)));
+        }
+        vec3 moon = mix(base * 0.3, base * surf * 1.05, lit) * (0.75 + 0.25 * n.z);
+        float fine = 1.0 - smoothstep(0.3, 0.8, aa * 30.0);
+        vec2 sc = floor(p * 30.0);
+        vec2 sl = fract(p * 30.0) - 0.5;
+        float star = step(0.94, hash21(sc + seed)) * exp(-dot(sl, sl) * 50.0) * fine * (1.0 - disk);
+        diff = mix(base * 0.22, moon, disk);
+        emis = base * 0.25 * lit * disk + vec3(star * 0.8);
+    } else if (skinPattern == 32) {    // hyperdrive: stars stretched into streaks rushing past
+        float r = length(p);
+        float a = atan(p.y, p.x);
+        float streaks = 0.0;
+        for (int i = 0; i < 2; i++) {
+            float lanes = 36.0 + 28.0 * float(i);
+            float la = a / 6.2832 * lanes + float(i) * 0.5;
+            float lane = floor(la);
+            float h = hash21(vec2(lane + float(i) * 91.0, seed));
+            float across = abs(fract(la) - 0.5) * r * 6.2832 / lanes;      // sticker units to the lane's middle
+            float head = fract(h * 7.0 + uTime * (0.3 + 0.45 * h));
+            float hr = head * head * 0.8;                                    // accelerating outwards
+            float along = smoothstep(hr - 0.05 - 0.25 * head, hr, r) * (1.0 - smoothstep(hr, hr + 0.01, r));
+            float wd = 0.002 + 0.006 * head;
+            streaks = max(streaks, along * (1.0 - smoothstep(wd, wd + aa, across)) * step(0.35, hash21(vec2(lane, seed + 5.0))));
+        }
+        float core = 1.0 - smoothstep(0.0, 0.16, r);
+        diff = base * (0.45 + 0.5 * smoothstep(0.0, 0.6, r));
+        emis = mix(base, vec3(1.0), 0.6) * streaks + mix(base, vec3(1.0), 0.5) * core * 0.45;
+    } else if (skinPattern == 33) {    // ice cold: color frozen under cracked ice, frost at the edges, glints
+        vec2 cid;
+        float md = voronoiBorder(p * 2.4 + vec2(seed * 0.41, seed * 0.29), seed, cid);
+        float w = aa * 2.4;
+        float crack = 1.0 - smoothstep(0.012 - w, 0.012 + w, md);
+        float hc = hash21(cid + seed);
+        vec3 ice = mix(base * (0.85 + 0.2 * hc), vec3(0.82, 0.92, 1.0), 0.18 + 0.1 * (1.0 - hc));
+        ice *= 1.0 - 0.22 * (1.0 - smoothstep(0.012, 0.06, md)) * (1.0 - crack);   // depth below each crack
+        float edge = max(abs(p.x), abs(p.y)) + 0.07 * wob(p * 4.0, seed) + 0.04 * wob(p * 9.0, seed * 1.3);
+        float frost = smoothstep(0.36, 0.53, edge);
+        float fine = 1.0 - smoothstep(0.3, 0.8, aa * 50.0);
+        float s = hash21(floor(p * 50.0) + seed);
+        float glint = step(0.96, s) * pow(max(0.0, sin(dot(look, vec2(13.0, 7.0)) + uTime * 0.8 + s * 60.0)), 12.0) * fine;
+        diff = mix(ice, vec3(0.93, 0.97, 1.0), crack * 0.8);
+        diff = mix(diff, vec3(0.9, 0.95, 1.0), frost * 0.75);
+        emis = vec3(0.8, 0.9, 1.0) * glint + base * 0.08 * (1.0 - frost);
     }
 }
 
@@ -845,7 +1309,7 @@ void main() {
         return math.cos(math.radians(self.rotation_x)) < 0
         
     def render_cube(self):
-        """Render the 3x3x3 Rubik's cube using individual cubes with animation"""
+        """Render the Rubik's cube using individual cubes with animation"""
         if not hasattr(self, 'face_display_lists'):
             return
         
@@ -905,7 +1369,8 @@ void main() {
                 glTranslatef(position[0], position[1], position[2])
             
             # Scale the cube
-            glScalef(0.8, 0.8, 0.8)
+            scale = 0.8 * self.cubie_scale()
+            glScalef(scale, scale, scale)
             
             if textured:
                 glUniform3fv(self._stickers_loc, 6, cube['colors_flat'])

@@ -2,7 +2,7 @@ import pygame
 import pyperclip
 from pygame_menu.locals import ALIGN_LEFT, ALIGN_RIGHT, POSITION_CENTER
 
-from src.managers.multiplayer_manager import (MAX_PLAYERS, MODES, CODE_ALPHABET, CODE_LENGTH, LOBBY_NAME_CHARS,
+from src.managers.multiplayer_manager import (MAX_PLAYERS, MODES, SORTS, CODE_ALPHABET, CODE_LENGTH, LOBBY_NAME_CHARS,
                                               LOBBY_NAME_MAX, clean_lobby_name)
 from src.ui import ui_style as ui
 from src.ui.menu.common import _batched, _first_arg
@@ -29,8 +29,7 @@ class MultiplayerMixin:
     mp_host_error = None
     mp_search = ""
     mp_filter_mode = None       # only lobbies playing this mode, or None for all
-    mp_sort_players = False
-    mp_sort_ping = False
+    mp_sort = None              # a key of SORTS
     _mp_page_sig = None
     _browser_page_sig = None
 
@@ -95,7 +94,7 @@ class MultiplayerMixin:
     def _mp_open_browser(self):
         self.sound_manager.play("menu_select")
         self.mp_search = ""
-        self.mp_filter_mode, self.mp_sort_players, self.mp_sort_ping = None, False, False
+        self.mp_filter_mode, self.mp_sort = None, None
         self.mp.browser.open(self.mp.user_id)
         self._browser_page_sig = self._browser_signature()
         self._build_browser_page(self.lobby_browser_menu)
@@ -110,19 +109,15 @@ class MultiplayerMixin:
         self.mp_search = value
 
     def _browser_signature(self):
-        return (self.mp.browser.signature(), self.mp_search, self.mp_filter_mode, self.mp_sort_players,
-                self.mp_sort_ping)
+        return (self.mp.browser.signature(), self.mp_search, self.mp_filter_mode, self.mp_sort)
 
-    def _mp_set_filter(self, mode):
+    def _on_mp_filter_change(self, selected, index):
         self.sound_manager.play("menu_select")
-        self.mp_filter_mode = mode
+        self.mp_filter_mode = ([None] + MODES)[index]
 
-    def _mp_toggle_sort(self, kind):
+    def _on_mp_sort_change(self, selected, index):
         self.sound_manager.play("menu_select")
-        if kind == "players":
-            self.mp_sort_players = not self.mp_sort_players
-        else:
-            self.mp_sort_ping = not self.mp_sort_ping
+        self.mp_sort = SORTS[index][0]
 
     def _mp_join_listed(self, code):
         """Join a lobby picked from the public list."""
@@ -359,7 +354,7 @@ class MultiplayerMixin:
         menu.clear()
         width = self.pages[menu]["width"]
         browser = self.mp.browser
-        shown = browser.search(self.mp_search, self.mp_filter_mode, self.mp_sort_players, self.mp_sort_ping)
+        shown = browser.search(self.mp_search, self.mp_filter_mode, self.mp_sort)
         loading = not browser.loaded and not browser.offline
         self._spacer(menu, 24)
         self._text(menu, "Lobbies opened to everyone. Private lobbies can only be joined with their code.",
@@ -370,52 +365,27 @@ class MultiplayerMixin:
         self._name_field(menu, width, self.mp_search, "mp_search_input", self._on_mp_search_change)
         self._spacer(menu, 20)
 
-        # Filter by difficulty, sort by players and ping
-        label_f = ui.body_font(ui.SIZE_SMALL, bold=True)
-        self._text(menu, "Difficulty", label_f, ui.TEXT)
-        self._spacer(menu, 8)
-        options = [(None, "All")] + [(m, self.game_modes[m]["name"]) for m in MODES]
-        tab_gap = ui.px(8)
-        tab_w = (width - tab_gap * (len(options) - 1)) // len(options)
-        tabs = menu.add.frame_h(width, ui.px(48), padding=0)
-        tabs._pack_margin_warning = False
-        for i, (value, text) in enumerate(options):
-            if i:
-                tabs.pack(menu.add.horizontal_margin(tab_gap))
-            tabs.pack(self._custom_button(menu, text, lambda v=value: self._mp_set_filter(v), tab_w, ui.px(48),
-                                          self._paint_tab, selected=self.mp_filter_mode == value))
-        self._spacer(menu, 16)
-        self._text(menu, "Sort by", label_f, ui.TEXT)
-        self._spacer(menu, 8)
-        sort_w = (width - tab_gap) // 2
-        sorts = menu.add.frame_h(width, ui.px(48), padding=0)
-        sorts._pack_margin_warning = False
-        for i, (kind, text, on) in enumerate((("players", "Most players", self.mp_sort_players),
-                                              ("ping", "Lowest ping", self.mp_sort_ping))):
-            if i:
-                sorts.pack(menu.add.horizontal_margin(tab_gap))
-            sorts.pack(self._custom_button(menu, text, lambda k=kind: self._mp_toggle_sort(k), sort_w, ui.px(48),
-                                           self._paint_tab, selected=on))
-        self._spacer(menu, 20)
-
-        # Count (or state) on the left, refresh on the right
+        # Count (or state), then the mode and sort dropdowns with Refresh
         if browser.offline:
             status = "Could not reach the server"
         elif loading:
             status = "Searching for lobbies"
         else:
             status = f"{len(shown)} public {'lobby' if len(shown) == 1 else 'lobbies'}"
-        refresh_w, row_h = ui.px(170), ui.px(52)
         status_f = ui.body_font(ui.SIZE_BODY, bold=True)
-        status_surf = pygame.Surface((width - refresh_w - ui.px(16), status_f.get_linesize()), pygame.SRCALPHA)
+        status_surf = pygame.Surface((width, status_f.get_linesize()), pygame.SRCALPHA)
         ui.draw_text(status_surf, status, status_f, ui.DANGER if browser.offline else ui.TEXT,
                      (0, status_surf.get_height() // 2), "midleft")
-        header = menu.add.frame_h(width, row_h, padding=0)
-        header._pack_margin_warning = False
-        header.pack(menu.add.surface(status_surf), align=ALIGN_LEFT, vertical_position=POSITION_CENTER)
-        refresh = self._button(menu, "Refresh", self._mp_refresh_browser, w=refresh_w, h=row_h, button_id="mp_refresh")
-        refresh.readonly = loading
-        header.pack(refresh, align=ALIGN_RIGHT, vertical_position=POSITION_CENTER)
+        self._surface(menu, status_surf)
+        self._spacer(menu, 12)
+
+        mode_items = [("All", 0)] + [(self.game_modes[m]["name"], i + 1) for i, m in enumerate(MODES)]
+        sort_items = [(text, i) for i, (_, text) in enumerate(SORTS)]
+        mode_index = ([None] + MODES).index(self.mp_filter_mode)
+        sort_index = [k for k, _ in SORTS].index(self.mp_sort)
+        self._filters_row(menu, [("Mode", mode_items, mode_index, self._on_mp_filter_change, "mp_mode_select"),
+                                 ("Sort", sort_items, sort_index, self._on_mp_sort_change, "mp_sort_select")],
+                          self._mp_refresh_browser)
         self._spacer(menu, 16)
 
         small = ui.body_font(ui.SIZE_SMALL)

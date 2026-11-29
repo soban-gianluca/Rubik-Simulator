@@ -21,6 +21,8 @@ from src.rubiks_cube import RubiksCube
 
 MAX_PLAYERS = 8
 MODES = ["easy", "medium", "hard", "limited_time", "limited_moves"]
+SORTS = [(None, "Default order"), ("players_desc", "Most players"), ("players_asc", "Fewest players"),
+         ("ping_asc", "Lowest ping"), ("ping_desc", "Highest ping")]
 CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O or 1/I
 CODE_LENGTH = 6
 JOIN_TIMEOUT = 8.0       # seconds to hear from the host after asking to join
@@ -257,15 +259,17 @@ class LobbyBrowser:
         self.lobbies = sorted(found.values(), key=lambda l: (l["players"] >= MAX_PLAYERS, l["state"] == "match",
                                                              l["name"].lower(), l["code"]))[:MAX_LISTED]
 
-    def search(self, query, mode=None, by_players=False, by_ping=False):
+    def search(self, query, mode=None, sort=None):
         """Lobbies whose name contains the text (ignoring case) and that play ``mode`` when one is given.
-        ``by_players`` puts the fullest first, ``by_ping`` the lowest ping first; with both, players come first."""
+        ``sort`` is one of ``SORTS`` (players or ping, either direction); None keeps the default order."""
         query = query.strip().lower()[:LOBBY_NAME_MAX]
         found = [l for l in self.lobbies if query in l["name"].lower() and (mode is None or l["mode"] == mode)]
-        if by_ping:
-            found.sort(key=lambda l: l["ping"] if l["ping"] is not None else 99999)
-        if by_players:
-            found.sort(key=lambda l: -l["players"])
+        if sort in ("players_desc", "players_asc"):
+            found.sort(key=lambda l: l["players"], reverse=sort == "players_desc")
+        elif sort in ("ping_asc", "ping_desc"):
+            known = sorted((l for l in found if l["ping"] is not None), key=lambda l: l["ping"],
+                           reverse=sort == "ping_desc")
+            found = known + [l for l in found if l["ping"] is None]  # unknown ping always last
         return found
 
     def signature(self):

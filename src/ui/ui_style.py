@@ -35,6 +35,7 @@ SUCCESS = FACE["green"]
 DANGER = FACE["red"]
 FREEPLAY = (45, 196, 182)  # teal, apart from every face color
 DAILY = (151, 106, 238)  # purple
+ROGUELIKE = (226, 104, 150)  # rose
 
 MODE_COLORS = {
     "freeplay": FREEPLAY,
@@ -44,6 +45,7 @@ MODE_COLORS = {
     "limited_time": FACE["yellow"],
     "limited_moves": FACE["blue"],
     "daily_cube": DAILY,
+    "roguelike": ROGUELIKE,
 }
 
 MODE_NAMES = {
@@ -54,6 +56,7 @@ MODE_NAMES = {
     "limited_time": "Limited Time",
     "limited_moves": "Limited Moves",
     "daily_cube": "Daily Cube",
+    "roguelike": "Roguelike Run",
 }
 
 # Lucide icon per mode (utils/icons/modes): growth to peak to fire for the difficulty ladder
@@ -65,6 +68,7 @@ MODE_ICONS = {
     "limited_time": "timer",
     "limited_moves": "arrow-right-left",
     "daily_cube": "calendar-days",
+    "roguelike": "layers",
 }
 
 # ---------------------------------------------------------------- fonts

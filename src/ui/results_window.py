@@ -43,12 +43,12 @@ class ResultsWindow:
         self.celebration_start_time = 0
 
     # ------------------------------------------------------------ showing
-    def show_results(self, moves, solve_time, tps=None, difficulty=None, context=None):
+    def show_results(self, moves, solve_time, tps=None, difficulty=None, context=None, title=None, subtitle=None):
         """Display the results for a solved cube and start the celebration.
         context: facts about the game for achievements (see AchievementsManager.record_solve).
-        Records, leaderboards and achievements count 3x3 solves only."""
+        Records, leaderboards and achievements count 3x3 solves only, and not the Roguelike Run."""
         cube_size = (context or {}).get("cube_size", 3)
-        recorded = difficulty and difficulty != "freeplay" and cube_size == 3
+        recorded = difficulty and difficulty not in ("freeplay", "roguelike") and cube_size == 3
         new_records = {}
         if self.personal_best_manager and recorded:
             new_records = self.personal_best_manager.update_record(
@@ -66,7 +66,9 @@ class ResultsWindow:
             'difficulty': difficulty,
             'cube_size': cube_size,
             'new_records': new_records,
-            'newly_unlocked_achievements': newly_unlocked_achievements
+            'newly_unlocked_achievements': newly_unlocked_achievements,
+            'title': title,
+            'subtitle': subtitle,
         }
 
         self._start_celebration()
@@ -74,7 +76,7 @@ class ResultsWindow:
             self.sound_manager.play_with_music_duck("winning")
         self._open()
 
-    def show_game_over(self, moves, solve_time, reason="time_up", difficulty=None, cube_size=3):
+    def show_game_over(self, moves, solve_time, reason="time_up", difficulty=None, cube_size=3, subtitle=None):
         """Display the game over card for failed challenges"""
         if (self.personal_best_manager and difficulty and difficulty in ["limited_time", "limited_moves"]
                 and cube_size == 3):
@@ -88,7 +90,8 @@ class ResultsWindow:
             'cube_size': cube_size,
             'game_over': True,
             'reason': reason,
-            'new_records': {}
+            'new_records': {},
+            'subtitle': subtitle,
         }
 
         if self.sound_manager:
@@ -311,6 +314,9 @@ class ResultsWindow:
             records = data.get('new_records') or {}
             # One flag per stat column, in the same order as the stats below
             notes = [bool(records.get(key)) for key in ("is_best_time", "is_best_moves", "is_best_tps")]
+
+        title = data.get('title') or title
+        subtitle = data.get('subtitle') or subtitle
 
         stats = [("Time", ui.format_clock(data.get('time', 0), decimals=True)),
                  ("Moves", str(data.get('moves', 0))),

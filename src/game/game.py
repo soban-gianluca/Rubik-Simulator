@@ -25,13 +25,14 @@ from src.game.hud import HudMixin
 from src.game.display import DisplayMixin
 from src.game.moves import MovesMixin
 from src.game.multiplayer import MultiplayerMixin
+from src.game.run import RunMixin
 
 """ Puts the application in the taskbar with a custom icon on Windows."""
 import ctypes
 myappid = 'mycompany.myproduct.subproduct.version' # arbitrary string
 ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(myappid)
 
-class Game(HintsMixin, HudMixin, DisplayMixin, MovesMixin, MultiplayerMixin):
+class Game(HintsMixin, HudMixin, DisplayMixin, MovesMixin, MultiplayerMixin, RunMixin):
     def __init__(self, existing_screen=None):
         # Load settings
         self.settings = SettingsManager()
@@ -167,6 +168,7 @@ class Game(HintsMixin, HudMixin, DisplayMixin, MovesMixin, MultiplayerMixin):
         
         # Online lobbies, their popups and the player action menu
         self.init_multiplayer()
+        self.init_run()
 
         # Game state
         self.running = True
@@ -498,6 +500,10 @@ class Game(HintsMixin, HudMixin, DisplayMixin, MovesMixin, MultiplayerMixin):
                             self.scramble_cube()
                         else:
                             self.show_banner("Scrambling is only available in Free Play")
+                    elif event.key == pygame.K_g and self.in_run():
+                        self.run_use_peek()
+                    elif event.key == pygame.K_q and self.in_run():
+                        self.run_use_freeze()
                     elif event.key == pygame.K_g and self.mp.in_match():
                         self.show_banner("Hints are off in multiplayer")
                     elif event.key == pygame.K_g and self.renderer.rubiks_cube.n != 3:
@@ -659,6 +665,9 @@ class Game(HintsMixin, HudMixin, DisplayMixin, MovesMixin, MultiplayerMixin):
                 # Default cursor when in game
                 pygame.mouse.set_cursor(pygame.SYSTEM_CURSOR_ARROW)
         
+        # A freeze card holds the clock still
+        self.update_run()
+
         # Update banner animation
         self.update_banner()
 
@@ -686,7 +695,7 @@ class Game(HintsMixin, HudMixin, DisplayMixin, MovesMixin, MultiplayerMixin):
             self.start_time is not None and 
             not self.cube_solved and 
             game_mode_config.get("timer_enabled", True) and  # Only check if timer is enabled for this mode
-            "time_limit" in game_mode_config):  # Only check if mode has explicit time limit
+            ("time_limit" in game_mode_config or self.in_run())):  # Only modes with a time limit
             elapsed_time = time.time() - self.start_time
             if elapsed_time >= self.time_limit:
                 if not self.game_over:
@@ -695,6 +704,8 @@ class Game(HintsMixin, HudMixin, DisplayMixin, MovesMixin, MultiplayerMixin):
                     self.show_banner("Time's up")
                     if self.mp.in_match():
                         self.mp_finish("failed")
+                    elif self.in_run():
+                        self.run_failed(elapsed_time)
                     else:
                         # Show game over screen
                         self.results_window.show_game_over(
@@ -827,6 +838,9 @@ class Game(HintsMixin, HudMixin, DisplayMixin, MovesMixin, MultiplayerMixin):
                         # Multiplayer: report the solve; the standings come when everyone is done
                         self.cube_solved = True
                         self.mp_finish("solved")
+                    elif current_difficulty == "roguelike":
+                        self.cube_solved = True
+                        self.run_cube_solved(time.time() - self.start_time)
                     # Only mark as solved and show win messages if not in freeplay mode
                     elif current_difficulty != "freeplay":
                         self.cube_solved = True

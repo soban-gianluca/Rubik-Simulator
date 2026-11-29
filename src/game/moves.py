@@ -15,12 +15,14 @@ class MovesMixin:
         return size
 
     def cube_size_lock(self, difficulty=None):
-        """Why only the 3x3 can be played right now (multiplayer, the Daily Cube), or None."""
+        """Why only the 3x3 can be played right now (multiplayer, the Daily Cube, the Run), or None."""
         mp = getattr(self, "mp", None)  # the menu builds its pages before multiplayer is set up
         if mp and (mp.in_lobby() or mp.phase == "waiting"):
             return "Multiplayer is played on the 3x3."
         if (difficulty or self.menu.get_selected_difficulty()) == "daily_cube":
             return "The Daily Cube is played on the 3x3, the same for everyone."
+        if (difficulty or self.menu.get_selected_difficulty()) == "roguelike":
+            return "Roguelike Run is played on the 3x3, the cube its solver card knows."
         return None
 
     def cube_size_for(self, difficulty):
@@ -139,6 +141,10 @@ class MovesMixin:
         if self.mp.in_match():
             self.show_banner("Undo is off in multiplayer")
             return
+
+        # Roguelike Run: each undo spends an undo card
+        if self.in_run() and not self.run_can_undo():
+            return
         
         # Allow undo in limited moves mode even when limit is reached (gives player a chance to recover)
         # But don't allow undo if game is over for other reasons (time limit, etc.)
@@ -153,6 +159,8 @@ class MovesMixin:
                 self.undo_at_limit = True
             self.enqueue_achievement_notifications(self.achievements_manager.record_undo())
 
+            if self.in_run():
+                self.run_cards["undo"] -= 1
             self.renderer.update_cube_colors()
             self.move_counter = max(0, self.move_counter - 1)
             self.debug_print(f"Move undone. Move count: {self.move_counter}")
@@ -430,6 +438,9 @@ class MovesMixin:
             # Daily Cube: Same scramble for all players today
             self.animated_daily_scramble_cube(20)
             self.debug_print(f"Daily Cube mode: Using today's daily scramble!")
+        elif difficulty == "roguelike":
+            sequence = self.run_setup_cube()
+            self.animated_scramble_cube(len(sequence), sequence)
         else:
             sequence = self._scramble_sequence_for(difficulty, self.time_limit, self.move_limit, size)
             if sequence:

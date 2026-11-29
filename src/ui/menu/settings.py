@@ -393,6 +393,8 @@ class SettingsMixin:
                 ("Open or close the menu", [["Esc"]]),
                 ("Toggle fullscreen", [["F11"]]),
                 ("Undo last move", [["Z"]]),
+                ("Solver peek (Roguelike Run)", [["G"]]),
+                ("Freeze the clock (Roguelike Run)", [["Q"]]),
                 ("Scramble (Free Play)", [["X"]]),
                 ("Auto rotate camera", [["Space"]]),
                 ("Reset camera", [["T"]]),

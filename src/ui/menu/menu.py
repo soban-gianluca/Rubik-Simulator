@@ -258,6 +258,12 @@ class Menu(WidgetsMixin, SettingsMixin, NavigationMixin, StatsMixin, ProfileMixi
                 "scramble_moves": 20,
                 "timer_enabled": True,
                 "daily_mode": True,
+            },
+            "roguelike": {
+                "name": "Roguelike Run",
+                "description": "Five timed cubes in a row. Pick a power card between them.",
+                "scramble_moves": 4,
+                "timer_enabled": True,
             }
         }
 

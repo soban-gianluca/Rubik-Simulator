@@ -5,6 +5,7 @@ import numpy as np
 from OpenGL.GL import *
 from src.ui import ui_style as ui
 from src.managers.achievements_manager import ACHIEVEMENTS
+from src.game.run import RUN_CUBES, CARDS
 from utils.path_helper import resource_path
 
 
@@ -274,9 +275,15 @@ class HudMixin:
             size = self.renderer.rubiks_cube.n
             if size != 3:
                 segments.append(("Cube", f"{size}x{size}", ui.TEXT, "0x0"))
+            in_run = self.in_run()
+            if in_run:
+                segments.append(("Cube", f"{self.run_cube + 1} / {len(RUN_CUBES)}", ui.TEXT, "0 / 0"))
             if timer_enabled:
                 elapsed = time.time() - self.start_time if self.start_time is not None else 0.0
-                if self.time_limit is not None:
+                if in_run and self.run_frozen():
+                    segments.append(("Frozen", ui.format_clock(max(0.0, self.time_limit - elapsed)),
+                                     ui.FACE["blue"], "00:00"))
+                elif self.time_limit is not None:
                     remaining = max(0.0, self.time_limit - elapsed)
                     color = ui.DANGER if remaining <= 30 else ui.TEXT
                     segments.append(("Time left", ui.format_clock(remaining), color, "00:00"))
@@ -288,6 +295,11 @@ class HudMixin:
                 segments.append(("Moves", f"{self.move_counter} / {self.move_limit}", color, f"00 / {self.move_limit}"))
             else:
                 segments.append(("Moves", str(self.move_counter), ui.TEXT, "000"))
+            if in_run:
+                # Power cards in hand, with the key that plays each
+                for card, (_, name, key) in CARDS.items():
+                    count = self.run_cards[card]
+                    segments.append((f"{name}  {key}", str(count), ui.TEXT if count else ui.DIM, "0"))
 
             label_f = ui.body_font(ui.SIZE_CAPTION)
             value_f = ui.mono_font(ui.SIZE_H3 - 2, bold=True)

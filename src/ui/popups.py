@@ -26,7 +26,8 @@ class Dialog:
         self.keyboard_focus = False
 
     def open(self, title, body, buttons, cancel=0, accent=None):
-        """buttons: [(label, variant, callback or None)]; ``cancel`` is the index Esc picks."""
+        """buttons: [(label, variant, callback or None)]; ``cancel`` is the index Esc picks
+        (None: Esc does nothing, one of the buttons must be chosen)."""
         spec = {"title": title, "body": body, "buttons": buttons, "cancel": cancel, "accent": accent}
         if self.active:
             self._queue.append(spec)
@@ -78,7 +79,8 @@ class Dialog:
         elif event.type == pygame.KEYDOWN:
             count = len(self._spec["buttons"])
             if event.key == pygame.K_ESCAPE:
-                self._activate(self._spec["cancel"])
+                if self._spec["cancel"] is not None:
+                    self._activate(self._spec["cancel"])
             elif event.key in (pygame.K_LEFT, pygame.K_RIGHT, pygame.K_TAB, pygame.K_UP, pygame.K_DOWN):
                 if self.keyboard_focus:
                     step = -1 if event.key in (pygame.K_LEFT, pygame.K_UP) else 1

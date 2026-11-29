@@ -72,6 +72,7 @@ MODE_STYLES = {
     "limited_time": "hills",
     "limited_moves": "daydream",
     "daily_cube": "planet",
+    "roguelike": "dusk",
 }
 
 

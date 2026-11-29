@@ -256,6 +256,8 @@ class NavigationMixin:
                 if i:
                     frame.pack(menu.add.horizontal_margin(gap))
                 frame.pack(card(mode_key, card_w, card_h, action))
+        self._section(menu, "Roguelike")
+        card("roguelike", cw, ui.px(96), lambda: self._start_game("roguelike"), wide=True)
         self._spacer(menu, 48)
 
     @_batched(_first_arg)

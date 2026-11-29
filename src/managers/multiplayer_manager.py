@@ -11,6 +11,7 @@ and returns UI events for the game and the menu:
     ("end_match", data)       the match ended: {"reason", "standings"}
     ("became_host",)          this client took over the lobby because the host left
     ("left",)                 this client is no longer in a lobby
+Chat messages are kept in ``chat`` while in the lobby.
 """
 import random
 import time
@@ -26,6 +27,11 @@ DROP_GRACE = 15.0        # seconds a dropped player keeps their place
 UPDATE_INTERVAL = 0.25   # most frequent stats update (on a move or status change)
 KEEPALIVE = 5.0          # stats (and ping) are resent at least this often
 POOR_WARNING_AFTER = 5.0 # seconds of poor quality before the warning banner
+CHAT_MAX_LENGTH = 120    # characters per chat message
+CHAT_HISTORY = 50        # messages kept
+CHAT_RATE = 5            # messages a player can send...
+CHAT_WINDOW = 5.0        # ...in this many seconds, like Discord's rate limit
+CHAT_JITTER = 1.0        # receivers allow this much bunching from network delays
 
 
 def quality(status, latency_ms, loss):
@@ -37,6 +43,15 @@ def quality(status, latency_ms, loss):
     if loss or latency_ms > 250:
         return "poor"
     return "good" if latency_ms < 120 else "fair"
+
+
+def clean_chat(text):
+    """A chat message on one line, without control characters, at most CHAT_MAX_LENGTH long."""
+    if not isinstance(text, str):
+        return ""
+    text = text[:CHAT_MAX_LENGTH * 4]  # a huge message is cut before any work on it
+    text = "".join(ch if ch.isprintable() or ch in "‍️" else " " for ch in text)
+    return " ".join(text.split())[:CHAT_MAX_LENGTH]
 
 
 class MultiplayerManager:
@@ -60,6 +75,8 @@ class MultiplayerManager:
         self.pending = {}          # id -> name, waiting for the running match to end (host only)
         self.match = None
         self.last_standings = None
+        self.chat = []             # {"id", "name", "text", "at"}, oldest first
+        self._chat_times = {}      # id -> times of that player's recent messages (rate limit)
         self._events = []
         self._join_started = 0.0
         self._rejoined_at = 0.0
@@ -186,6 +203,30 @@ class MultiplayerManager:
         """Host: stop the match for everyone and go back to the lobby."""
         if self.is_host() and self.in_match():
             self._finish_match("ended_by_host")
+
+    # ------------------------------------------------------------ chat
+    def chat_wait(self):
+        """Seconds until the local player may send again (0: now)."""
+        times = self._recent_chat(self.user_id, CHAT_WINDOW)
+        return 0.0 if len(times) < CHAT_RATE else times[0] + CHAT_WINDOW - time.time()
+
+    def send_chat(self, text):
+        text = clean_chat(text)
+        if not text or not self.in_lobby() or self.chat_wait() > 0:
+            return
+        self._chat_times[self.user_id].append(time.time())
+        self._send("chat", text=text)
+        self._add_chat(self.user_id, self._name(), text)
+
+    def _recent_chat(self, pid, window):
+        now = time.time()
+        times = [t for t in self._chat_times.get(pid, []) if now - t < window]
+        self._chat_times[pid] = times
+        return times
+
+    def _add_chat(self, pid, name, text):
+        self.chat.append({"id": pid, "name": name, "text": text, "at": time.time()})
+        del self.chat[:-CHAT_HISTORY]
 
     # ------------------------------------------------------------ local progress
     def report_progress(self, moves, elapsed, status, seq):
@@ -331,6 +372,8 @@ class MultiplayerManager:
             self._on_presence()
         elif kind == "broadcast":
             event, payload = data
+            if not isinstance(payload, dict):
+                return  # malformed: anyone in the channel can send anything
             sender = payload.get("from")
             if sender and sender != self.user_id:
                 self._on_broadcast(event, sender, payload)
@@ -418,6 +461,13 @@ class MultiplayerManager:
                 if self.is_host():
                     self._publish()
                     self._check_match_end()
+        elif event == "chat" and sender in self.players:
+            text = clean_chat(payload.get("text"))
+            # The same limit for everyone: a modified client that ignores it is cut off here
+            times = self._recent_chat(sender, CHAT_WINDOW - CHAT_JITTER)
+            if text and len(times) < CHAT_RATE:
+                times.append(time.time())
+                self._add_chat(sender, self.players[sender]["name"], text)
         elif event == "match_start" and host_msg:
             self._begin_match({k: payload.get(k) for k in ("id", "mode", "time_limit", "move_limit", "scramble")})
         elif event == "player_update":

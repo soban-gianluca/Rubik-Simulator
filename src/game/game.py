@@ -387,6 +387,10 @@ class Game(HintsMixin, HudMixin, DisplayMixin, MovesMixin, MultiplayerMixin, Run
                 self.handle_popup_event(event)
                 events.pop()  # not for the results window either
 
+            # The lobby chat: while it is open it takes the keyboard
+            elif self.handle_chat_event(event):
+                events.pop()
+
             # The achievement toast is on top of everything: a click opens the achievements page
             elif (event.type == pygame.MOUSEBUTTONDOWN and event.button == 1
                   and self.achievement_toast_at(event.pos)):
@@ -633,6 +637,8 @@ class Game(HintsMixin, HudMixin, DisplayMixin, MovesMixin, MultiplayerMixin, Run
             self.dialog.update_cursor(mouse_pos)
         elif self.action_menu.active:
             self.action_menu.update_cursor(mouse_pos)
+        elif self.chat.input_rect and self.chat.input_rect.collidepoint(mouse_pos):
+            pygame.mouse.set_cursor(pygame.SYSTEM_CURSOR_IBEAM)
         elif self.achievement_toast_at(mouse_pos):
             pygame.mouse.set_cursor(pygame.SYSTEM_CURSOR_HAND)
         elif hasattr(self, 'menu') and self.menu.is_active():
@@ -799,8 +805,8 @@ class Game(HintsMixin, HudMixin, DisplayMixin, MovesMixin, MultiplayerMixin, Run
             # ...while the solved cube slowly mixes itself
             self.update_menu_idle_shuffle()
         
-        # Frame-rate independent keyboard controls for camera rotation
-        if not self.menu.is_active() and not self.results_window.active:
+        # Frame-rate independent keyboard controls for camera rotation (not while typing in the chat)
+        if not self.menu.is_active() and not self.results_window.active and not self.chat.active:
             dt = self.clock.get_time() / 1000.0  # Convert to seconds
             keys = pygame.key.get_pressed()
             rotation_amount = self.manual_rotation_speed * dt  # degrees per frame based on time
@@ -970,6 +976,9 @@ class Game(HintsMixin, HudMixin, DisplayMixin, MovesMixin, MultiplayerMixin, Run
             overlay = self._get_overlay_surface()
             self.results_window.render_to_surface(overlay)
             self._draw_overlay(overlay, 1.0)
+
+        # Lobby chat, over the game, the results and the lobby page
+        self._render_chat()
 
         # Notification banner, above the menu so lobby events show there too
         if self.banner_active:

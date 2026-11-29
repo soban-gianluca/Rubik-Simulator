@@ -5,6 +5,7 @@ import pygame
 
 from src.managers.multiplayer_manager import MultiplayerManager
 from src.ui import ui_style as ui
+from src.ui.chat import ChatBox
 from src.ui.popups import Dialog, ActionMenu
 
 COUNTDOWN = 3.0  # seconds between a match starting and the first allowed move
@@ -31,6 +32,7 @@ class MultiplayerMixin:
         self.dialog.sound_manager = self.sound_manager
         self.action_menu = ActionMenu()
         self.action_menu.sound_manager = self.sound_manager
+        self.chat = ChatBox(self.mp.send_chat, self.mp.chat_wait)
         self.mp_countdown_end = None
         self._mp_was_in_lobby = False
         self.mp_status = None            # solving | solved | failed during a match
@@ -53,6 +55,12 @@ class MultiplayerMixin:
 
     def popup_active(self):
         return self.dialog.active or self.action_menu.active
+
+    def chat_visible(self):
+        """The lobby chat shows in game, on the results and on the lobby page."""
+        if not self.mp.in_lobby():
+            return False
+        return not self.menu.is_active() or self.menu.current_menu is self.menu.lobby_menu
 
     # ------------------------------------------------------------ per frame
     def update_multiplayer(self):
@@ -260,6 +268,18 @@ class MultiplayerMixin:
             return self.action_menu.handle_event(event)
         return False
 
+    def handle_chat_event(self, event):
+        """Enter opens the chat (the results window keeps Enter for its buttons); while open
+        it takes the keyboard. Returns True if consumed."""
+        if not self.chat_visible():
+            self.chat.hide()
+            return False
+        if (not self.chat.active and event.type == pygame.KEYDOWN
+                and event.key in (pygame.K_RETURN, pygame.K_KP_ENTER) and not self.results_window.active):
+            self.chat.open()
+            return True
+        return self.chat.handle_event(event)
+
     def mp_scoreboard_click(self, pos):
         """A click on the three dots of a scoreboard row (host only)."""
         if not self.mp.is_host():
@@ -285,6 +305,21 @@ class MultiplayerMixin:
     def network_icon(self, size):
         q = self.mp.connection_quality()
         return ui.icon(QUALITY_ICON[q], size, QUALITY_COLOR[q])
+
+    def _render_chat(self):
+        """Bottom left; on the lobby page it stays in the free space left of the page."""
+        if not self.chat_visible():
+            self.chat.hide()
+            return
+        m = self._hud_margin()
+        width = ui.px(440)
+        if self.menu.is_active():
+            page_w = self.menu.pages[self.menu.lobby_menu]["width"]
+            width = max(ui.px(240), min(width, (self.width - page_w) // 2 - 2 * m))
+        surf = self.chat.render(self.mp.chat, self.mp.user_id, width)
+        x, y = m, self.height - m - surf.get_height()
+        self.chat.place(x, y, surf.get_size())
+        self._blit_gl(surf, x, y)
 
     def _render_mp_countdown(self):
         if self.mp_countdown_end is None:

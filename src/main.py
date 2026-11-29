@@ -3,6 +3,9 @@ import OpenGL
 # before anything imports OpenGL.GL.
 OpenGL.ERROR_CHECKING = False
 import multiprocessing
+import warnings
+# pygame 2.6 imports the deprecated pkg_resources (with a fallback if it is missing).
+warnings.filterwarnings("ignore", message="pkg_resources is deprecated", category=UserWarning)
 import pygame
 import sys
 import os

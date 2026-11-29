@@ -45,74 +45,120 @@ def set_color_scheme(name):
 FACE_NAMES = ['top', 'bottom', 'right', 'left', 'front', 'back']
 _SIDE_NORMALS = [(0, 1, 0), (0, -1, 0), (1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1)]
 
+# Cube sizes the game offers (n x n x n) and the achievement that unlocks each (None: always)
+CUBE_SIZES = {2: "first_solve", 3: None, 4: "first_medium", 5: "first_hard"}
 
-def _slot(x, y, z, face_index):
-    """(face name, row, col) of the sticker on side ``face_index`` of the cubie at (x, y, z),
-    or None if that side is inside the cube. x, y, z are in [-1, 0, 1].
+# Every turn is a quarter turn of one layer: the axis it turns around (0 = x, 1 = y, 2 = z),
+# which layer ("max" = the +axis side, "min" = the -axis side, "mid" = the middle slice) and
+# the sign of its rotation around +axis when clockwise (as the renderer animates it).
+# A digit prefix picks an inner layer counted from that face ("2R" is the layer behind R).
+_TURNS = {'R': (0, 'max', -1), 'L': (0, 'min', 1), 'U': (1, 'max', -1), 'D': (1, 'min', 1),
+          'F': (2, 'max', -1), 'B': (2, 'min', 1), 'M': (0, 'mid', -1), 'E': (1, 'mid', -1),
+          'S': (2, 'mid', 1)}
+
+
+def _cubie_of_slot(n, face_index, row, col):
+    """Layer indices (0..n-1 along x, y, z) of the cubie carrying sticker (row, col) of a face.
     This mapping is critical - it determines how the logical cube maps to visual."""
-    if face_index == 0 and y == 1:  # Top face (white)
-        row, col = z+1, x+1
-    elif face_index == 1 and y == -1:  # Bottom face (yellow)
-        row, col = 1-z, x+1
-    elif face_index == 2 and x == 1:  # Right face (red)
-        row, col = 1-y, 1-z  # Fixed: prevent conflict with front face
-    elif face_index == 3 and x == -1:  # Left face (orange)
-        row, col = 1-y, z+1  # Fixed: prevent conflict with front face
-    elif face_index == 4 and z == 1:  # Front face (blue)
-        row, col = 1-y, x+1
-    elif face_index == 5 and z == -1:  # Back face (green)
-        row, col = 1-y, 1-x
-    else:
+    m = n - 1
+    if face_index == 0:    # top
+        return col, m, row
+    if face_index == 1:    # bottom
+        return col, 0, m - row
+    if face_index == 2:    # right
+        return m, m - row, m - col
+    if face_index == 3:    # left
+        return 0, m - row, col
+    if face_index == 4:    # front
+        return col, m - row, m
+    return m - col, m - row, 0  # back
+
+
+def _quarter_rotation(axis, sign):
+    """Rotation matrix of sign * 90 degrees around +axis (right handed, like glRotatef)."""
+    c, s = 0, sign
+    if axis == 0:
+        return np.array([[1, 0, 0], [0, c, -s], [0, s, c]])
+    if axis == 1:
+        return np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])
+    return np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]])
+
+
+@functools.lru_cache(maxsize=None)
+def _geometry(n):
+    """Where every sticker slot of an n cube sits. Slot index = face index * n*n + row * n + col.
+    Positions are doubled and centered (2 * layer - (n - 1)), so they are integers that a
+    rotation around the cube's center maps onto each other."""
+    count = 6 * n * n
+    pos = np.zeros((count, 3), dtype=int)
+    normal = np.zeros((count, 3), dtype=int)
+    for f, row, col in itertools.product(range(6), range(n), range(n)):
+        i = f * n * n + row * n + col
+        pos[i] = [2 * c - (n - 1) for c in _cubie_of_slot(n, f, row, col)]
+        normal[i] = _SIDE_NORMALS[f]
+    slot_at = {(tuple(p), tuple(q)): i for i, (p, q) in enumerate(zip(pos, normal))}
+    # Pattern "up" of each sticker on a solved cube: world up on the sides, towards the
+    # back on top and towards the front underneath (upright when the cube is tipped forward)
+    initial_up = np.array([(0, 0, -1) if q[1] > 0 else (0, 0, 1) if q[1] < 0 else (0, 1, 0)
+                           for q in normal], dtype=int)
+    return pos, normal, slot_at, initial_up
+
+
+@functools.lru_cache(maxsize=None)
+def _turn_table(n, axis, layer, sign):
+    """Quarter turn of one layer: the slot every sticker lands in, which slots moved, and the
+    rotation (for the stickers' pattern direction)."""
+    pos, normal, slot_at, _ = _geometry(n)
+    rot = _quarter_rotation(axis, sign)
+    moved = pos[:, axis] == 2 * layer - (n - 1)
+    dest = np.arange(len(pos))
+    for i in np.nonzero(moved)[0]:
+        dest[i] = slot_at[(tuple(rot @ pos[i]), tuple(rot @ normal[i]))]
+    return dest, moved, rot
+
+
+def parse_turn(notation, n):
+    """(axis, layer index, clockwise sign) of a quarter turn such as "R", "3U'" or "M" on an
+    n cube, or None if that turn does not exist there (a middle slice of an even cube)."""
+    notation = notation.strip().upper().rstrip("'")
+    depth = 1
+    if len(notation) > 1 and notation[:-1].isdigit():
+        depth, notation = int(notation[:-1]), notation[-1]
+    if notation not in _TURNS:
         return None
-    if 0 <= row < 3 and 0 <= col < 3:
-        return FACE_NAMES[face_index], row, col
-    return None
+    axis, side, sign = _TURNS[notation]
+    if side == 'mid':
+        if depth != 1 or n % 2 == 0:
+            return None
+        return axis, n // 2, sign
+    if not 1 <= depth < n:
+        return None
+    return axis, (n - depth if side == 'max' else depth - 1), sign
 
 
-# Where every sticker slot sits: slot index = face index * 9 + row * 3 + col
-SLOT_POS = np.zeros((54, 3), dtype=int)
-SLOT_NORMAL = np.zeros((54, 3), dtype=int)
-for _x, _y, _z, _f in itertools.product((-1, 0, 1), (-1, 0, 1), (-1, 0, 1), range(6)):
-    _s = _slot(_x, _y, _z, _f)
-    if _s is not None:
-        _i = _f * 9 + _s[1] * 3 + _s[2]
-        SLOT_POS[_i] = (_x, _y, _z)
-        SLOT_NORMAL[_i] = _SIDE_NORMALS[_f]
-# Pattern "up" of each sticker on a solved cube: world up on the sides, towards the
-# back on top and towards the front underneath (upright when the cube is tipped forward)
-_INITIAL_UP = np.array([(0, 0, -1) if n[1] > 0 else (0, 0, 1) if n[1] < 0 else (0, 1, 0)
-                        for n in SLOT_NORMAL], dtype=int)
-# The 24 rotations of a cube (signed permutation matrices with determinant 1)
-_ROTATIONS = [m for m in (np.array([[sx if j == a else 0 for j in range(3)] for a, sx in zip(perm, signs)])
-                          for perm in itertools.permutations(range(3))
-                          for signs in itertools.product((1, -1), repeat=3))
-              if round(np.linalg.det(m)) == 1]
-
-
-def _tracked(move):
-    """A base layer move that also carries the physical stickers along (see _track_stickers)."""
-    @functools.wraps(move)
-    def wrapper(self, clockwise=True):
-        move(self, clockwise)
-        self._track_stickers(move, clockwise)
-    return wrapper
+def turn_names(n, face_turns_only=False):
+    """Every quarter turn of an n cube, each layer once: the outer faces, the inner layers from
+    the nearer face and, on odd cubes, the middle slices (for 3x3 this is the classic set)."""
+    names = []
+    for face in 'RLUDFB':
+        for depth in range(1, 2 if face_turns_only else n // 2 + 1):
+            name = face if depth == 1 else f"{depth}{face}"
+            names += [name, name + "'"]
+    if n % 2 and not face_turns_only and n > 1:
+        for name in 'MES':
+            names += [name, name + "'"]
+    return names
 
 
 class RubiksCube:
     color_map = COLOR_SCHEMES["standard"]
 
-    def __init__(self):
+    def __init__(self, n=3):
         # Initialize a solved cube state
-        # Each face is represented as a 3x3 array of colors
+        # Each face is represented as an n x n array of colors
         # 0=white(top), 1=yellow(bottom), 2=red(right), 3=orange(left), 4=blue(front), 5=green(back)
-        self.faces = {
-            'top': np.full((3, 3), 0),     # White
-            'bottom': np.full((3, 3), 1),  # Yellow
-            'right': np.full((3, 3), 2),   # Red
-            'left': np.full((3, 3), 3),    # Orange
-            'front': np.full((3, 3), 4),   # Blue
-            'back': np.full((3, 3), 5)     # Green
-        }
+        self.n = n
+        self.faces = {name: np.full((n, n), i) for i, name in enumerate(FACE_NAMES)}
         # Move history for undo functionality
         self.move_history = []
         self.reset_sticker_tracking()
@@ -122,59 +168,33 @@ class RubiksCube:
     # with patterns need both, so every sticker carries an id (permuted exactly like the
     # colors) and the direction its pattern points ("up"), rotated with each layer turn.
     def reset_sticker_tracking(self):
-        self.tags = {name: np.arange(i * 9, i * 9 + 9).reshape(3, 3) for i, name in enumerate(FACE_NAMES)}
-        self.sticker_up = _INITIAL_UP.copy()
+        n2 = self.n * self.n
+        self.tags = {name: np.arange(i * n2, (i + 1) * n2).reshape(self.n, self.n)
+                     for i, name in enumerate(FACE_NAMES)}
+        self.sticker_up = _geometry(self.n)[3].copy()
 
-    def _slots_of_tags(self, tags):
-        flat = np.concatenate([tags[name].ravel() for name in FACE_NAMES])
-        slots = np.empty(54, dtype=int)
-        slots[flat] = np.arange(54)
-        return slots
-
-    def _track_stickers(self, move, clockwise):
-        """Apply a base move that just changed the colors to the sticker ids too, then turn
-        the pattern direction of every sticker in the layer that moved."""
-        old_slots = self._slots_of_tags(self.tags)
-        history_len = len(self.move_history)
-        self.faces, self.tags = self.tags, self.faces
-        try:
-            move(self, clockwise)
-        finally:
-            self.faces, self.tags = self.tags, self.faces
-            del self.move_history[history_len:]
-        new_slots = self._slots_of_tags(self.tags)
-
-        # The layer's rotation, from any moved sticker that is not a center
-        # (a center's position and normal are parallel, which leaves its twist open)
-        for tag in np.nonzero(old_slots != new_slots)[0]:
-            a, b = old_slots[tag], new_slots[tag]
-            if not np.array_equal(SLOT_POS[a], SLOT_NORMAL[a]):
-                break
-        else:
-            return
-        for rot in _ROTATIONS:
-            if (np.array_equal(rot @ SLOT_POS[a], SLOT_POS[b])
-                    and np.array_equal(rot @ SLOT_NORMAL[a], SLOT_NORMAL[b])):
-                break
-        else:
-            return
-        axis = int(np.argmax(np.diag(rot) == 1))  # the axis the layer turns around
-        in_layer = SLOT_POS[old_slots][:, axis] == SLOT_POS[a][axis]
-        self.sticker_up[in_layer] = self.sticker_up[in_layer] @ rot.T
+    def _slot(self, x, y, z, face_index):
+        """(face name, row, col) of the sticker on side ``face_index`` of the cubie at doubled
+        centered position (x, y, z), or None if that side is inside the cube."""
+        i = _geometry(self.n)[2].get(((x, y, z), _SIDE_NORMALS[face_index]))
+        if i is None:
+            return None
+        n2 = self.n * self.n
+        return FACE_NAMES[i // n2], (i % n2) // self.n, i % self.n
 
     def get_sticker(self, x, y, z, face_index):
         """(sticker id, pattern up vector) of the sticker on side ``face_index`` of the cubie
         at (x, y, z), or (-1, None) if that side is inside the cube."""
-        slot = _slot(x, y, z, face_index)
+        slot = self._slot(x, y, z, face_index)
         if slot is None:
             return -1, None
         tag = int(self.tags[slot[0]][slot[1], slot[2]])
         return tag, self.sticker_up[tag]
-        
+
     def get_color_index(self, x, y, z, face_index):
         """Color index (0-5) of the sticker on side ``face_index`` of the cubie at (x, y, z),
         or -1 if that side is inside the cube."""
-        slot = _slot(x, y, z, face_index)
+        slot = self._slot(x, y, z, face_index)
         if slot is None:
             return -1
         return int(self.faces[slot[0]][slot[1], slot[2]])
@@ -184,235 +204,65 @@ class RubiksCube:
         index = self.get_color_index(x, y, z, face_index)
         return self.color_map[index] if index >= 0 else (0.1, 0.1, 0.1)
 
-    def rotate_face_clockwise(self, face_array):
-        """Rotate a 3x3 face array 90 degrees clockwise"""
-        return np.rot90(face_array, -1)
-    
-    def rotate_face_counterclockwise(self, face_array):
-        """Rotate a 3x3 face array 90 degrees counterclockwise"""
-        return np.rot90(face_array, 1)
-    
-    @_tracked
+    # ------------------------------------------------------------ turns
+    def is_valid_move(self, move_notation):
+        """Whether a turn such as "R", "2U'" or "M" exists on this cube."""
+        return parse_turn(move_notation.rstrip('2') if len(move_notation) > 1 else move_notation,
+                          self.n) is not None
+
+    def turn(self, name, clockwise=True):
+        """Quarter turn of one layer ("R", "3F", "M", ...): colors, sticker ids and pattern
+        directions all move with it."""
+        spec = parse_turn(name, self.n)
+        if spec is None:
+            print(f"Unknown move: {name}")
+            return
+        self.move_history.append((name, clockwise))
+        axis, layer, sign = spec
+        dest, moved, rot = _turn_table(self.n, axis, layer, sign if clockwise else -sign)
+        shape = (self.n, self.n)
+        colors = np.concatenate([self.faces[f].ravel() for f in FACE_NAMES])
+        tags = np.concatenate([self.tags[f].ravel() for f in FACE_NAMES])
+        new_colors, new_tags = np.empty_like(colors), np.empty_like(tags)
+        new_colors[dest], new_tags[dest] = colors, tags
+        moved_tags = tags[moved]
+        self.sticker_up[moved_tags] = self.sticker_up[moved_tags] @ rot.T
+        size = self.n * self.n
+        for i, f in enumerate(FACE_NAMES):
+            self.faces[f] = new_colors[i * size:(i + 1) * size].reshape(shape)
+            self.tags[f] = new_tags[i * size:(i + 1) * size].reshape(shape)
+
     def move_R(self, clockwise=True):
-        """Rotate the right face - Standard Rubik's cube R move"""
-        self.move_history.append(('R', clockwise))
-        
-        if clockwise:
-            # Rotate right face clockwise (fixed)
-            self.faces['right'] = self.rotate_face_clockwise(self.faces['right'])
-            
-            # Correct R move (clockwise): front → bottom → back → top → front
-            temp = self.faces['front'][:, 2].copy()
-            self.faces['front'][:, 2] = self.faces['bottom'][:, 2].copy()
-            self.faces['bottom'][:, 2] = self.faces['back'][:, 0][::-1].copy()  
-            self.faces['back'][:, 0] = self.faces['top'][:, 2][::-1].copy()  
-            self.faces['top'][:, 2] = temp.copy()
-        else:
-            # Rotate right face counterclockwise (fixed)
-            self.faces['right'] = self.rotate_face_counterclockwise(self.faces['right'])
-            
-            # Correct R' move (counter-clockwise): front → top → back → bottom → front
-            temp = self.faces['front'][:, 2].copy()
-            self.faces['front'][:, 2] = self.faces['top'][:, 2].copy()
-            self.faces['top'][:, 2] = self.faces['back'][:, 0][::-1].copy()  
-            self.faces['back'][:, 0] = self.faces['bottom'][:, 2][::-1].copy()  
-            self.faces['bottom'][:, 2] = temp.copy()
-    
-    @_tracked
+        self.turn('R', clockwise)
+
     def move_L(self, clockwise=True):
-        """Rotate the left face - Standard Rubik's cube L move"""
-        self.move_history.append(('L', clockwise))
-        
-        if clockwise:
-            # Rotate left face clockwise (fixed)
-            self.faces['left'] = self.rotate_face_clockwise(self.faces['left'])
-            
-            # Correct L move (clockwise): front → top → back → bottom → front
-            temp = self.faces['front'][:, 0].copy()
-            self.faces['front'][:, 0] = self.faces['top'][:, 0].copy()
-            self.faces['top'][:, 0] = self.faces['back'][:, 2][::-1].copy()  
-            self.faces['back'][:, 2] = self.faces['bottom'][:, 0][::-1].copy()  
-            self.faces['bottom'][:, 0] = temp.copy()
-        else:
-            # Rotate left face counterclockwise (fixed)
-            self.faces['left'] = self.rotate_face_counterclockwise(self.faces['left'])
-            
-            # Correct L' move (counter-clockwise): front → bottom → back → top → front
-            temp = self.faces['front'][:, 0].copy()
-            self.faces['front'][:, 0] = self.faces['bottom'][:, 0].copy()
-            self.faces['bottom'][:, 0] = self.faces['back'][:, 2][::-1].copy()  
-            self.faces['back'][:, 2] = self.faces['top'][:, 0][::-1].copy()  
-            self.faces['top'][:, 0] = temp.copy()
-    
-    @_tracked
+        self.turn('L', clockwise)
+
     def move_U(self, clockwise=True):
-        """Rotate the upper (top) face - Standard Rubik's cube U move"""
-        self.move_history.append(('U', clockwise))
-        
-        if clockwise:
-            # Rotate top face clockwise (fixed)
-            self.faces['top'] = self.rotate_face_clockwise(self.faces['top'])
-            
-            # U move (clockwise): front → right → back → left → front
-            temp = self.faces['front'][0, :].copy()
-            self.faces['front'][0, :] = self.faces['right'][0, :].copy()
-            self.faces['right'][0, :] = self.faces['back'][0, :].copy()
-            self.faces['back'][0, :] = self.faces['left'][0, :].copy()
-            self.faces['left'][0, :] = temp.copy()
-        else:
-            # Rotate top face counterclockwise (fixed)
-            self.faces['top'] = self.rotate_face_counterclockwise(self.faces['top'])
-            
-            # U' move (counter-clockwise): front → left → back → right → front
-            temp = self.faces['front'][0, :].copy()
-            self.faces['front'][0, :] = self.faces['left'][0, :].copy()
-            self.faces['left'][0, :] = self.faces['back'][0, :].copy()
-            self.faces['back'][0, :] = self.faces['right'][0, :].copy()
-            self.faces['right'][0, :] = temp.copy()
-    
-    @_tracked
+        self.turn('U', clockwise)
+
     def move_D(self, clockwise=True):
-        """Rotate the down (bottom) face - Standard Rubik's cube D move"""
-        self.move_history.append(('D', clockwise))
-        
-        if clockwise:
-            # Rotate bottom face clockwise (fixed)
-            self.faces['bottom'] = self.rotate_face_clockwise(self.faces['bottom'])
-            
-            # D move (clockwise): front → left → back → right → front
-            temp = self.faces['front'][2, :].copy()
-            self.faces['front'][2, :] = self.faces['left'][2, :].copy()
-            self.faces['left'][2, :] = self.faces['back'][2, :].copy()
-            self.faces['back'][2, :] = self.faces['right'][2, :].copy()
-            self.faces['right'][2, :] = temp.copy()
-        else:
-            # Rotate bottom face counterclockwise (fixed)
-            self.faces['bottom'] = self.rotate_face_counterclockwise(self.faces['bottom'])
-            
-            # D' move (counter-clockwise): front → right → back → left → front
-            temp = self.faces['front'][2, :].copy()
-            self.faces['front'][2, :] = self.faces['right'][2, :].copy()
-            self.faces['right'][2, :] = self.faces['back'][2, :].copy()
-            self.faces['back'][2, :] = self.faces['left'][2, :].copy()
-            self.faces['left'][2, :] = temp.copy()
-    
-    @_tracked
+        self.turn('D', clockwise)
+
     def move_F(self, clockwise=True):
-        """Rotate the front face - Standard Rubik's cube F move"""
-        self.move_history.append(('F', clockwise))
-        
-        if clockwise:
-            # Rotate front face clockwise (fixed)
-            self.faces['front'] = self.rotate_face_clockwise(self.faces['front'])
-            
-            # F move (clockwise): top → left → bottom → right → top
-            temp = self.faces['top'][2, :].copy()
-            self.faces['top'][2, :] = self.faces['left'][:, 2][::-1].copy()
-            self.faces['left'][:, 2] = self.faces['bottom'][0, :].copy()
-            self.faces['bottom'][0, :] = self.faces['right'][:, 0][::-1].copy()
-            self.faces['right'][:, 0] = temp.copy()
-        else:
-            # Rotate front face counterclockwise (fixed)
-            self.faces['front'] = self.rotate_face_counterclockwise(self.faces['front'])
-            
-            # F' move (counter-clockwise): top → right → bottom → left → top
-            temp = self.faces['top'][2, :].copy()
-            self.faces['top'][2, :] = self.faces['right'][:, 0].copy()
-            self.faces['right'][:, 0] = self.faces['bottom'][0, :][::-1].copy()
-            self.faces['bottom'][0, :] = self.faces['left'][:, 2].copy()
-            self.faces['left'][:, 2] = temp[::-1].copy()
-    
-    @_tracked
+        self.turn('F', clockwise)
+
     def move_B(self, clockwise=True):
-        """Rotate the back face - Standard Rubik's cube B move"""
-        self.move_history.append(('B', clockwise))
-        
-        if clockwise:
-            # Rotate back face clockwise (fixed)
-            self.faces['back'] = self.rotate_face_clockwise(self.faces['back'])
-            
-            # B move (clockwise): top → right → bottom → left → top
-            temp = self.faces['top'][0, :].copy()
-            self.faces['top'][0, :] = self.faces['right'][:, 2].copy()
-            self.faces['right'][:, 2] = self.faces['bottom'][2, :][::-1].copy()
-            self.faces['bottom'][2, :] = self.faces['left'][:, 0].copy()
-            self.faces['left'][:, 0] = temp[::-1].copy()
-        else:
-            # Rotate back face counterclockwise (fixed)
-            self.faces['back'] = self.rotate_face_counterclockwise(self.faces['back'])
-            
-            # B' move (counter-clockwise): top → left → bottom → right → top
-            temp = self.faces['top'][0, :].copy()
-            self.faces['top'][0, :] = self.faces['left'][:, 0][::-1].copy()
-            self.faces['left'][:, 0] = self.faces['bottom'][2, :].copy()
-            self.faces['bottom'][2, :] = self.faces['right'][:, 2][::-1].copy()
-            self.faces['right'][:, 2] = temp.copy()
+        self.turn('B', clockwise)
 
-    @_tracked
     def move_M(self, clockwise=True):
-        """Rotate the middle slice (M move) - between L and R faces"""
-        self.move_history.append(('M', clockwise))
-        
-        if clockwise:
-            # M move (clockwise when looking from R face): front → top → back → bottom → front
-            # This affects the middle column (index 1) of front, top, back, bottom faces
-            temp = self.faces['front'][:, 1].copy()
-            self.faces['front'][:, 1] = self.faces['bottom'][:, 1].copy()
-            self.faces['bottom'][:, 1] = self.faces['back'][:, 1][::-1].copy()
-            self.faces['back'][:, 1] = self.faces['top'][:, 1][::-1].copy()
-            self.faces['top'][:, 1] = temp.copy()
-        else:
-            # M' move (counter-clockwise): front → bottom → back → top → front
-            temp = self.faces['front'][:, 1].copy()
-            self.faces['front'][:, 1] = self.faces['top'][:, 1].copy()
-            self.faces['top'][:, 1] = self.faces['back'][:, 1][::-1].copy()
-            self.faces['back'][:, 1] = self.faces['bottom'][:, 1][::-1].copy()
-            self.faces['bottom'][:, 1] = temp.copy()
+        """Middle slice between L and R (turns the way R does)"""
+        self.turn('M', clockwise)
 
-    @_tracked
     def move_E(self, clockwise=True):
-        """Rotate the equatorial slice (E move) - between U and D faces"""
-        self.move_history.append(('E', clockwise))
-        
-        if clockwise:
-            # E move (clockwise when looking from D face): front → right → back → left → front
-            # This affects the middle row (index 1) of front, left, back, right faces
-            temp = self.faces['front'][1, :].copy()
-            self.faces['front'][1, :] = self.faces['right'][1, :].copy()
-            self.faces['right'][1, :] = self.faces['back'][1, :].copy()
-            self.faces['back'][1, :] = self.faces['left'][1, :].copy()
-            self.faces['left'][1, :] = temp.copy()
-        else:
-            # E' move (counter-clockwise): front → left → back → right → front
-            temp = self.faces['front'][1, :].copy()
-            self.faces['front'][1, :] = self.faces['left'][1, :].copy()
-            self.faces['left'][1, :] = self.faces['back'][1, :].copy()
-            self.faces['back'][1, :] = self.faces['right'][1, :].copy()
-            self.faces['right'][1, :] = temp.copy()
+        """Equatorial slice between U and D (turns the way U does)"""
+        self.turn('E', clockwise)
 
-    @_tracked
     def move_S(self, clockwise=True):
-        """Rotate the standing slice (S move) - between F and B faces"""
-        self.move_history.append(('S', clockwise))
-        
-        if clockwise:
-            # S move (clockwise when looking from F face): top → right → bottom → left → top
-            # This affects the middle slice (index 1) of top, right, bottom, left faces
-            temp = self.faces['top'][1, :].copy()
-            self.faces['top'][1, :] = self.faces['right'][:, 1].copy()
-            self.faces['right'][:, 1] = self.faces['bottom'][1, :][::-1].copy()
-            self.faces['bottom'][1, :] = self.faces['left'][:, 1].copy()
-            self.faces['left'][:, 1] = temp[::-1].copy()
-        else:
-            # S' move (counter-clockwise): top → left → bottom → right → top
-            temp = self.faces['top'][1, :].copy()
-            self.faces['top'][1, :] = self.faces['left'][:, 1][::-1].copy()
-            self.faces['left'][:, 1] = self.faces['bottom'][1, :].copy()
-            self.faces['bottom'][1, :] = self.faces['right'][:, 1][::-1].copy()
-            self.faces['right'][:, 1] = temp.copy()
+        """Standing slice between F and B (turns the way B does)"""
+        self.turn('S', clockwise)
 
     # Revolutionary movement system - Enhanced slice moves for 6-movement face system
-    
     def move_row(self, face_name, row_index, direction='right'):
         """Move a specific row of a face (0=top, 1=middle, 2=bottom)"""
         self.move_history.append(('row', face_name, row_index, direction))
@@ -590,45 +440,8 @@ class RubiksCube:
             self._execute_wide_move(base_face, clockwise)
             return
         
-        # Standard moves
-        if move_notation == 'R':
-            self.move_R(True)
-        elif move_notation == "R'":
-            self.move_R(False)
-        elif move_notation == 'L':
-            self.move_L(True)
-        elif move_notation == "L'":
-            self.move_L(False)
-        elif move_notation == 'U':
-            self.move_U(True)
-        elif move_notation == "U'":
-            self.move_U(False)
-        elif move_notation == 'D':
-            self.move_D(True)
-        elif move_notation == "D'":
-            self.move_D(False)
-        elif move_notation == 'F':
-            self.move_F(True)
-        elif move_notation == "F'":
-            self.move_F(False)
-        elif move_notation == 'B':
-            self.move_B(True)
-        elif move_notation == "B'":
-            self.move_B(False)
-        elif move_notation == 'M':
-            self.move_M(True)
-        elif move_notation == "M'":
-            self.move_M(False)
-        elif move_notation == 'E':
-            self.move_E(True)
-        elif move_notation == "E'":
-            self.move_E(False)
-        elif move_notation == 'S':
-            self.move_S(True)
-        elif move_notation == "S'":
-            self.move_S(False)
-        else:
-            print(f"Unknown move: {move_notation}")
+        # Single layer turns: R, R', 2R, M, ...
+        self.turn(move_notation.rstrip("'"), not move_notation.endswith("'"))
     
     def _execute_wide_move(self, face, clockwise=True):
         """Execute a wide move (face + middle slice)"""
@@ -659,24 +472,7 @@ class RubiksCube:
         last_move, was_clockwise = self.move_history.pop()
         
         # Execute the opposite move
-        if last_move == 'R':
-            self.move_R(not was_clockwise)
-        elif last_move == 'L':
-            self.move_L(not was_clockwise)
-        elif last_move == 'U':
-            self.move_U(not was_clockwise)
-        elif last_move == 'D':
-            self.move_D(not was_clockwise)
-        elif last_move == 'F':
-            self.move_F(not was_clockwise)
-        elif last_move == 'B':
-            self.move_B(not was_clockwise)
-        elif last_move == 'M':
-            self.move_M(not was_clockwise)
-        elif last_move == 'E':
-            self.move_E(not was_clockwise)
-        elif last_move == 'S':
-            self.move_S(not was_clockwise)
+        self.turn(last_move, not was_clockwise)
         
         # Remove the undo move from history
         self.move_history.pop()
@@ -685,7 +481,7 @@ class RubiksCube:
     def scramble(self, num_moves=20):
         """Scramble the cube with random moves"""
         import random
-        moves = ['R', "R'", 'L', "L'", 'U', "U'", 'D', "D'", 'F', "F'", 'B', "B'", 'M', "M'", 'E', "E'", 'S', "S'"]
+        moves = turn_names(self.n)
         
         # Clear history before scrambling
         self.move_history.clear()
@@ -710,7 +506,7 @@ class RubiksCube:
         # Create a random generator with the date as seed
         daily_random = random.Random(date_seed)
         
-        moves = ['R', "R'", 'L', "L'", 'U', "U'", 'D', "D'", 'F', "F'", 'B', "B'", 'M', "M'", 'E', "E'", 'S', "S'"]
+        moves = turn_names(self.n)
         
         # Generate the scramble sequence
         scramble_sequence = []
@@ -757,6 +553,7 @@ class RubiksCube:
     def set_state(self, state):
         """Restore the cube state from a saved state"""
         if 'faces' in state:
+            self.n = len(state['faces']['top'])
             self.faces = {face_name: face_array.copy() for face_name, face_array in state['faces'].items()}
         if 'move_history' in state:
             self.move_history = state['move_history'].copy()

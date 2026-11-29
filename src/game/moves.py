@@ -1,9 +1,52 @@
 import time
-from src.rubiks_cube import RubiksCube
+from src.rubiks_cube import RubiksCube, CUBE_SIZES, turn_names
 
 
 class MovesMixin:
     """Cube moves, undo and scrambling."""
+
+    def equipped_cube_size(self):
+        """The cube size picked in Customization, or 3 if it is unknown or no longer unlocked."""
+        size = self.settings.settings.get("cube_size", 3)
+        manager = getattr(self, "achievements_manager", None)
+        if size not in CUBE_SIZES or (CUBE_SIZES[size] and manager is not None
+                                      and not manager.is_unlocked(CUBE_SIZES[size])):
+            return 3
+        return size
+
+    def cube_size_lock(self, difficulty=None):
+        """Why only the 3x3 can be played right now (multiplayer, the Daily Cube), or None."""
+        mp = getattr(self, "mp", None)  # the menu builds its pages before multiplayer is set up
+        if mp and (mp.in_lobby() or mp.phase == "waiting"):
+            return "Multiplayer is played on the 3x3."
+        if (difficulty or self.menu.get_selected_difficulty()) == "daily_cube":
+            return "The Daily Cube is played on the 3x3, the same for everyone."
+        return None
+
+    def cube_size_for(self, difficulty):
+        """Size of the cube a mode is played on: the picked size, or the 3x3 where only it is allowed."""
+        return 3 if self.cube_size_lock(difficulty) else self.equipped_cube_size()
+
+    def active_cube_size(self):
+        """Size of the cube for the selected mode right now."""
+        return self.cube_size_for(self.menu.get_selected_difficulty())
+
+    def apply_cube_size(self):
+        """The size to play changed (picked in Customization, or a lobby was entered or left): put
+        that cube in now. A solo game in progress restarts in the same mode on it."""
+        difficulty = self.menu.get_selected_difficulty()
+        size = self.cube_size_for(difficulty)
+        if self.renderer.rubiks_cube.n == size:
+            return
+        if getattr(self, '_ever_started', False) and not self.cube_size_lock(difficulty):
+            self.scramble_cube_by_difficulty(difficulty)
+            return
+        # Behind the main menu or waiting in a lobby (a match brings its own scramble): a solved cube
+        self.renderer.is_animating = False
+        self.renderer.pending_move = None
+        self.renderer.animation_cubes = []
+        self.renderer.rubiks_cube = RubiksCube(size)
+        self.renderer.update_cube_colors()
 
     def can_make_move(self):
         """Check if the player is allowed to make a move (considering move limits)"""
@@ -34,7 +77,13 @@ class MovesMixin:
         # Check if move is allowed before executing
         if not self.can_make_move():
             return
-        
+
+        # The middle slices exist on odd cubes only
+        if not self.renderer.rubiks_cube.is_valid_move(move_notation):
+            n = self.renderer.rubiks_cube.n
+            self.show_banner(f"The {n}x{n} cube has no middle slice")
+            return
+
         # Check if this move matches the expected hint move
         hint_move_matches = False
         if self.hint_expanded and len(self.hint_moves_sequence) > 0:
@@ -53,7 +102,7 @@ class MovesMixin:
         if not hasattr(self, 'is_scrambling') or not self.is_scrambling:
             if self.start_time is None:
                 self.start_time = time.time()
-        
+
         # Start animation first
         face_name = move_notation.replace("'", "") # FIX AND REMOVE THIS LINES
         clockwise = "'" not in move_notation
@@ -140,17 +189,16 @@ class MovesMixin:
     
     SCRAMBLE_AXIS = {'R': 'x', 'L': 'x', 'M': 'x', 'U': 'y', 'D': 'y', 'E': 'y', 'F': 'z', 'B': 'z', 'S': 'z'}
 
-    def _random_scramble(self, num_moves, face_turns_only=False):
-        """Random move list. Consecutive moves never share an axis, so they cannot cancel
-        each other out (R R', R L R' L') and leave the cube solved."""
+    def _random_scramble(self, num_moves, face_turns_only=False, n=3):
+        """Random move list for an n cube. Consecutive moves never share an axis, so they cannot
+        cancel each other out (R R', R L R' L') and leave the cube solved."""
         import random
-        moves = ['R', "R'", 'L', "L'", 'U', "U'", 'D', "D'", 'F', "F'", 'B', "B'"]
-        if not face_turns_only:
-            moves += ['M', "M'", 'E', "E'", 'S', "S'"]
+        moves = turn_names(n, face_turns_only)
+        axis = lambda move: self.SCRAMBLE_AXIS[move.rstrip("'")[-1]]
         sequence = []
         for _ in range(num_moves):
-            last_axis = self.SCRAMBLE_AXIS[sequence[-1][0]] if sequence else None
-            sequence.append(random.choice([m for m in moves if self.SCRAMBLE_AXIS[m[0]] != last_axis]))
+            last_axis = axis(sequence[-1]) if sequence else None
+            sequence.append(random.choice([m for m in moves if axis(m) != last_axis]))
         return sequence
 
     def _scramble_solvable_within(self, max_moves, num_moves, attempts=10):
@@ -266,7 +314,8 @@ class MovesMixin:
 
         import random
         axis = {'R': 'x', 'L': 'x', 'M': 'x', 'U': 'y', 'D': 'y', 'E': 'y', 'F': 'z', 'B': 'z', 'S': 'z'}
-        faces = [f for f in axis if axis[f] != self._menu_shuffle_last_axis]
+        faces = [f for f in axis if axis[f] != self._menu_shuffle_last_axis
+                 and self.renderer.rubiks_cube.is_valid_move(f)]
         face = random.choice(faces)
         clockwise = random.random() < 0.5
         self._menu_shuffle_last_axis = axis[face]
@@ -283,20 +332,20 @@ class MovesMixin:
         self._menu_shuffle_active = False
         self.renderer.animation_duration = self._menu_shuffle_saved_duration
 
-    def _scramble_sequence_for(self, difficulty, time_limit=None, move_limit=None):
-        """The scramble moves of a mode (None for Free Play). Limited Moves asks the solver,
-        which can take a moment."""
+    def _scramble_sequence_for(self, difficulty, time_limit=None, move_limit=None, n=3):
+        """The scramble moves of a mode on an n cube (None for Free Play). Limited Moves asks
+        the solver, which can take a moment."""
         import random
         if difficulty == "freeplay":
             # Free play: Keep cube solved (no scrambling)
             return None
         if difficulty == "easy":
-            return self._random_scramble(5)
+            return self._random_scramble(5, n=n)
         if difficulty == "medium":
-            return self._random_scramble(10)
+            return self._random_scramble(10, n=n)
         if difficulty == "hard":
             # Hard: Random scramble with 30 to 70 moves
-            return self._random_scramble(random.randint(30, 70))
+            return self._random_scramble(random.randint(30, 70), n=n)
         if difficulty == "limited_time":
             # Limited Time: the scramble's own inverse is a solution of the same length, so
             # capping its length to what an average human can turn in the time guarantees
@@ -304,17 +353,20 @@ class MovesMixin:
             length = 15
             if time_limit is not None:
                 length = max(1, min(length, int(time_limit * self.AVG_HUMAN_MOVES_PER_SECOND)))
-            return self._random_scramble(length)
+            return self._random_scramble(length, n=n)
         if difficulty == "limited_moves":
+            limit = move_limit or 15
+            if n != 3:
+                # The solver knows only the 3x3; undoing the scramble solves within its length
+                return self._random_scramble(max(1, min(10, limit)), n=n)
             # Limited Moves: the solution the game proposes (G key) must fit in the limit, so the
             # scramble is checked against the solver. Short scrambles keep that check fast.
-            limit = move_limit or 15
             sequence = self._scramble_solvable_within(limit, min(10, limit))
             if sequence is None:
                 sequence = self._random_scramble(max(1, min(6, limit)), face_turns_only=True)
             return sequence
         # Default case (fallback)
-        return self._random_scramble(20)
+        return self._random_scramble(20, n=n)
 
     def scramble_cube_by_difficulty(self, difficulty, sequence=None):
         """Scramble the cube based on difficulty level. A given ``sequence`` (a multiplayer
@@ -332,8 +384,10 @@ class MovesMixin:
         self.renderer.animation_cubes = []
         self.scramble_queue = []
 
-        # ALWAYS reset the cube to solved state first before applying any difficulty-specific scrambling
-        self.renderer.rubiks_cube = RubiksCube()
+        # ALWAYS reset the cube to solved state first before applying any difficulty-specific scrambling.
+        # A given sequence is a multiplayer match, always played on the 3x3.
+        size = 3 if sequence is not None else self.cube_size_for(difficulty)
+        self.renderer.rubiks_cube = RubiksCube(size)
         self.debug_print("Cube reset to solved state")
         
         # A new game: no hint opened and no undo at the move limit yet
@@ -377,7 +431,7 @@ class MovesMixin:
             self.animated_daily_scramble_cube(20)
             self.debug_print(f"Daily Cube mode: Using today's daily scramble!")
         else:
-            sequence = self._scramble_sequence_for(difficulty, self.time_limit, self.move_limit)
+            sequence = self._scramble_sequence_for(difficulty, self.time_limit, self.move_limit, size)
             if sequence:
                 self.animated_scramble_cube(len(sequence), sequence)
             self.debug_print(f"{difficulty}: scramble with {len(sequence or [])} moves")

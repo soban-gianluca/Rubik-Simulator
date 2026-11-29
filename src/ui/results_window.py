@@ -45,15 +45,18 @@ class ResultsWindow:
     # ------------------------------------------------------------ showing
     def show_results(self, moves, solve_time, tps=None, difficulty=None, context=None):
         """Display the results for a solved cube and start the celebration.
-        context: facts about the game for achievements (see AchievementsManager.record_solve)."""
+        context: facts about the game for achievements (see AchievementsManager.record_solve).
+        Records, leaderboards and achievements count 3x3 solves only."""
+        cube_size = (context or {}).get("cube_size", 3)
+        recorded = difficulty and difficulty != "freeplay" and cube_size == 3
         new_records = {}
-        if self.personal_best_manager and difficulty and difficulty != "freeplay":
+        if self.personal_best_manager and recorded:
             new_records = self.personal_best_manager.update_record(
                 difficulty, solve_time, moves, tps or (moves / solve_time if solve_time > 0 else 0)
             )
 
         newly_unlocked_achievements = []
-        if self.achievements_manager and difficulty and difficulty != "freeplay":
+        if self.achievements_manager and recorded:
             newly_unlocked_achievements = self.achievements_manager.record_solve(difficulty, solve_time, moves, context)
 
         self.results_data = {
@@ -61,6 +64,7 @@ class ResultsWindow:
             'time': solve_time,
             'tps': tps or (moves / solve_time if solve_time > 0 else 0),
             'difficulty': difficulty,
+            'cube_size': cube_size,
             'new_records': new_records,
             'newly_unlocked_achievements': newly_unlocked_achievements
         }
@@ -70,9 +74,10 @@ class ResultsWindow:
             self.sound_manager.play_with_music_duck("winning")
         self._open()
 
-    def show_game_over(self, moves, solve_time, reason="time_up", difficulty=None):
+    def show_game_over(self, moves, solve_time, reason="time_up", difficulty=None, cube_size=3):
         """Display the game over card for failed challenges"""
-        if self.personal_best_manager and difficulty and difficulty in ["limited_time", "limited_moves"]:
+        if (self.personal_best_manager and difficulty and difficulty in ["limited_time", "limited_moves"]
+                and cube_size == 3):
             self.personal_best_manager.record_loss(difficulty, moves, solve_time)
 
         self.results_data = {
@@ -80,6 +85,7 @@ class ResultsWindow:
             'time': solve_time,
             'tps': moves / solve_time if solve_time > 0 else 0,
             'difficulty': difficulty,
+            'cube_size': cube_size,
             'game_over': True,
             'reason': reason,
             'new_records': {}
@@ -288,6 +294,9 @@ class ResultsWindow:
         # Content
         difficulty = data.get('difficulty') or ""
         mode_name = ui.MODE_NAMES.get(difficulty, difficulty.replace("_", " ").title())
+        size = data.get('cube_size', 3)
+        if size != 3:
+            mode_name = f"{mode_name}  ·  {size}x{size}"
         if failed:
             reason = data.get('reason')
             title = {"time_up": "Out of time", "moves_exceeded": "Out of moves"}.get(reason, "Game over")

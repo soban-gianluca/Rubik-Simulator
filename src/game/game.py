@@ -7,6 +7,7 @@ from OpenGL.GL import *
 from OpenGL.GLU import *
 from src.ui.menu import Menu
 from src.rendering.renderer import Renderer
+from src.rubiks_cube import RubiksCube
 from src.managers.settings_manager import SettingsManager
 from src.managers.sound_manager import SoundManager, MUSIC_FADE_MS
 from src.ui.results_window import ResultsWindow
@@ -124,6 +125,9 @@ class Game(HintsMixin, HudMixin, DisplayMixin, MovesMixin, MultiplayerMixin):
         self.achievements_manager = AchievementsManager()
         # The saved skin was applied before achievements were loaded: check it is still unlocked
         self.renderer.set_skin(self.equipped_skin_id())
+        # The menu's idle cube already has the picked size
+        self.renderer.rubiks_cube = RubiksCube(self.equipped_cube_size())
+        self.renderer.update_cube_colors()
 
         # Initialize Supabase manager for global leaderboard
         self.supabase_manager = get_supabase_manager()
@@ -496,6 +500,8 @@ class Game(HintsMixin, HudMixin, DisplayMixin, MovesMixin, MultiplayerMixin):
                             self.show_banner("Scrambling is only available in Free Play")
                     elif event.key == pygame.K_g and self.mp.in_match():
                         self.show_banner("Hints are off in multiplayer")
+                    elif event.key == pygame.K_g and self.renderer.rubiks_cube.n != 3:
+                        self.show_banner("Hints are only available on the 3x3 cube")
                     elif event.key == pygame.K_g:
                         # Suggest next move (solver) - with cooldown and concurrent run prevention
                         if not self.solver_is_running:
@@ -659,8 +665,8 @@ class Game(HintsMixin, HudMixin, DisplayMixin, MovesMixin, MultiplayerMixin):
         # Update achievement notification queue
         self.update_achievement_notifications()
         
-        # Update hint system (no hints in multiplayer races)
-        if not self.mp.in_match():
+        # Update hint system (no hints in multiplayer races; the solver knows only the 3x3)
+        if not self.mp.in_match() and self.renderer.rubiks_cube.n == 3:
             self.update_hint_system()
         
         # Update animated scrambling
@@ -695,7 +701,8 @@ class Game(HintsMixin, HudMixin, DisplayMixin, MovesMixin, MultiplayerMixin):
                             self.move_counter,
                             elapsed_time,
                             "time_up",
-                            self.menu.get_selected_difficulty()
+                            self.menu.get_selected_difficulty(),
+                            self.renderer.rubiks_cube.n
                         )
                     
         # Check move limit in limited moves mode (only for modes that actually have move limits)
@@ -721,7 +728,8 @@ class Game(HintsMixin, HudMixin, DisplayMixin, MovesMixin, MultiplayerMixin):
                         self.move_counter,
                         solve_time,
                         "moves_exceeded",
-                        self.menu.get_selected_difficulty()
+                        self.menu.get_selected_difficulty(),
+                        self.renderer.rubiks_cube.n
                     )
         
         # Check for game start (when menu becomes inactive for the first time OR new game is requested)
@@ -833,7 +841,8 @@ class Game(HintsMixin, HudMixin, DisplayMixin, MovesMixin, MultiplayerMixin):
 
                         # Show results window
                         context = {"hint_used": self.hint_used_this_game, "time_limit": self.time_limit,
-                                   "move_limit": self.move_limit, "undo_at_limit": self.undo_at_limit}
+                                   "move_limit": self.move_limit, "undo_at_limit": self.undo_at_limit,
+                                   "cube_size": self.renderer.rubiks_cube.n}
                         self.results_window.show_results(self.move_counter, solve_time, tps, current_difficulty,
                                                          context)
 

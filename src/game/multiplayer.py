@@ -60,7 +60,9 @@ class MultiplayerMixin:
         in_lobby = self.mp.in_lobby() or self.mp.phase == "waiting"
         if in_lobby and not self._mp_was_in_lobby and self.mp_status is None:
             self.request_new_game()
-        self._mp_was_in_lobby = in_lobby
+        if in_lobby != self._mp_was_in_lobby:
+            self._mp_was_in_lobby = in_lobby
+            self.apply_cube_size()  # lobbies play the 3x3; leaving brings the picked size back
 
         for event in self.mp.poll():
             kind = event[0]

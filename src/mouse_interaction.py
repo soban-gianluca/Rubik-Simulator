@@ -30,9 +30,6 @@ class MouseInteraction:
         self.move_sensitivity = 15  # pixels
         self.cube_spacing = 1.0
         
-        # Calculate cube_half_size from renderer settings
-        self._update_cube_half_size()
-        
         # Define the 3x3 dual-mode zones - each zone can do both horizontal and vertical moves
         self.zone_types = {
             'top_left': 'dual', 'top_center': 'dual', 'top_right': 'dual',
@@ -46,37 +43,15 @@ class MouseInteraction:
             'middle_left': (1.0, 0.9, 0.3, 0.4), 'middle_center': (1.0, 0.9, 0.3, 0.4), 'middle_right': (1.0, 0.9, 0.4),
             'bottom_left': (1.0, 0.9, 0.3, 0.4), 'bottom_center': (1.0, 0.9, 0.3, 0.4), 'bottom_right': (1.0, 0.9, 0.3, 0.4)
         }
-        
-        # Cube face definitions for 3D ray casting
-        # Calculate the actual half-size based on renderer settings:
-        # - cube_spacing = 0.52
-        # - scale_factor = 0.85
-        # - small cube scale = 0.8
-        # - positions at -1, 0, 1
-        # Outer edge = 1 * 0.52 * 0.85 + (0.8 * small_cube_half_size)
-        # The OBJ cube appears to be roughly 0.5 units in half-size
-        # So: 0.442 + 0.8 * 0.25 ≈ 0.642
-        # But looking at the visual, let's use a value that matches the actual rendered cube
-        self.cube_half_size = 0.66  # Corrected half-size to match actual cube dimensions
-    
-    def _update_cube_half_size(self):
-        """Calculate the cube half size from renderer settings"""
-        if self.renderer:
-            # Get values from renderer
-            cube_spacing = getattr(self.renderer, 'cube_spacing', 0.52)
-            scale_factor = 0.85  # This is hardcoded in renderer's initialize_cubes
-            small_cube_scale = 0.8  # This is hardcoded in render_cube
-            
-            # The outer small cube center is at position 1 * cube_spacing * scale_factor
-            outer_pos = 1.0 * cube_spacing * scale_factor
-            
-            # Add the half-size of the small cube (scaled)
-            # The OBJ cube model is approximately 0.5 units in half-size
-            small_cube_half = 0.25 * small_cube_scale
-            
-            self.cube_half_size = outer_pos + small_cube_half
-        else:
-            self.cube_half_size = 0.66  # Fallback value
+
+    @property
+    def cube_half_size(self):
+        """Half size of the cube's outer surface (it depends on the cube size)."""
+        return self.renderer.cube_half_extent()
+
+    @property
+    def grid_size(self):
+        return self.renderer.rubiks_cube.n
         
     def _get_ray_from_screen(self, mouse_pos):
         """Convert screen coordinates to a 3D ray in world space using camera parameters"""
@@ -206,18 +181,19 @@ class MouseInteraction:
                 closest_face = face_name
                 closest_t = t
                 
-                # Convert to grid coordinates (0, 1, 2 for each axis)
-                # u and v are in range [-h, h], map to [0, 3]
-                grid_u = int((u + h) / (2 * h) * 3)
-                grid_v = int((v + h) / (2 * h) * 3)
+                # Convert to grid coordinates (0 to n - 1 for each axis)
+                # u and v are in range [-h, h], map to [0, n]
+                n = self.grid_size
+                grid_u = int((u + h) / (2 * h) * n)
+                grid_v = int((v + h) / (2 * h) * n)
                 
                 # Clamp to valid range
-                grid_u = max(0, min(2, grid_u))
-                grid_v = max(0, min(2, grid_v))
+                grid_u = max(0, min(n - 1, grid_u))
+                grid_v = max(0, min(n - 1, grid_v))
                 
                 # Convert to row, col (v is vertical, u is horizontal)
                 # Invert v because screen Y increases downward but 3D Y increases upward
-                grid_row = 2 - grid_v
+                grid_row = n - 1 - grid_v
                 grid_col = grid_u
                 
                 closest_grid = (grid_row, grid_col)
@@ -235,9 +211,10 @@ class MouseInteraction:
             ['bottom_left', 'bottom_center', 'bottom_right']
         ]
         
-        if 0 <= row <= 2 and 0 <= col <= 2:
-            return zone_map[row][col]
-        return None
+        n = self.grid_size
+        if not (0 <= row < n and 0 <= col < n):
+            return None
+        return zone_map[row][col] if n == 3 else f"cell_{row}_{col}"
     
     def _detect_face_from_screen_position(self, mouse_pos):
         """Detect which face is being clicked using 3D ray casting"""
@@ -245,7 +222,7 @@ class MouseInteraction:
         return face
 
     def _detect_zone_on_face(self, mouse_pos, face):
-        """Detect which 3x3 grid position using 3D ray casting"""
+        """Detect which grid position using 3D ray casting"""
         detected_face, row, col = self._detect_face_with_raycast(mouse_pos)
         
         if detected_face != face or row is None or col is None:
@@ -459,25 +436,35 @@ class MouseInteraction:
                 new_is_horizontal = not is_horizontal
                 return new_dir, new_is_horizontal, row, col
     
+    @staticmethod
+    def _layer_case(index, n):
+        """Which of the three 3x3 cases (0 = first outer layer, 1 = middle slice, 2 = last outer
+        layer) a row or column of an n cube turns like, and its depth from that outer face."""
+        m = n - 1
+        if 2 * index < m:
+            return 0, index + 1
+        if 2 * index > m:
+            return 2, m - index + 1
+        return 1, 1
+
     def _get_move_for_face(self, face, row, col, screen_dir, is_horizontal):
         """
         Get the correct move based on which face was clicked, position on the face, and drag direction.
-        This handles all 6 faces of the cube properly.
+        This handles all 6 faces of the cube properly. The face rules below are written for the
+        3x3; an inner layer of a bigger cube turns like its nearer outer face, one layer deeper.
         """
-        if face == 'front':
-            return self._get_front_face_move(row, col, screen_dir, is_horizontal)
-        elif face == 'back':
-            return self._get_back_face_move(row, col, screen_dir, is_horizontal)
-        elif face == 'right':
-            return self._get_right_face_move(row, col, screen_dir, is_horizontal)
-        elif face == 'left':
-            return self._get_left_face_move(row, col, screen_dir, is_horizontal)
-        elif face == 'top':
-            return self._get_top_face_move(row, col, screen_dir, is_horizontal)
-        elif face == 'bottom':
-            return self._get_bottom_face_move(row, col, screen_dir, is_horizontal)
-        
-        return None
+        if is_horizontal:
+            row, depth = self._layer_case(row, self.grid_size)
+        else:
+            col, depth = self._layer_case(col, self.grid_size)
+
+        handlers = {'front': self._get_front_face_move, 'back': self._get_back_face_move,
+                    'right': self._get_right_face_move, 'left': self._get_left_face_move,
+                    'top': self._get_top_face_move, 'bottom': self._get_bottom_face_move}
+        if face not in handlers:
+            return None
+        move = handlers[face](row, col, screen_dir, is_horizontal)
+        return f"{depth}{move}" if move and depth > 1 else move
     
     def _get_front_face_move(self, row, col, screen_dir, is_horizontal):
         """Get move for front face interaction - this is the reference face"""
@@ -657,8 +644,6 @@ class MouseInteraction:
     def update_renderer(self, new_renderer):
         """Update the renderer reference after resolution changes"""
         self.renderer = new_renderer
-        # Recalculate cube size from new renderer
-        self._update_cube_half_size()
         # Reset any ongoing interactions since the coordinate system has changed
         self.reset_interaction()
     
@@ -734,7 +719,7 @@ class MouseInteraction:
                 glVertex3f(*vertex)
             glEnd()
             
-            # Draw grid lines on each face to show the 3x3 zones
+            # Draw grid lines on each face to show the zones
             glColor4f(1.0, 1.0, 1.0, 0.8)  # White grid lines
             glLineWidth(2.0)
             
@@ -746,9 +731,9 @@ class MouseInteraction:
         glPopAttrib()
     
     def _draw_grid_on_face(self, face_name, vertices, h):
-        """Draw 3x3 grid lines on a face"""
-        # Grid divisions at -h/3, 0, h/3
-        divisions = [-h/3, h/3]
+        """Draw the n x n grid lines on a face"""
+        n = self.grid_size
+        divisions = [-h + 2 * h * k / n for k in range(1, n)]
         
         if face_name in ['front', 'back']:
             # Grid on XY plane

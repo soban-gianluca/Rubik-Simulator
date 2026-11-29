@@ -271,6 +271,9 @@ class HudMixin:
             timer_enabled = game_mode_config.get("timer_enabled", True)
 
             segments = []  # (label, value, color, width sample)
+            size = self.renderer.rubiks_cube.n
+            if size != 3:
+                segments.append(("Cube", f"{size}x{size}", ui.TEXT, "0x0"))
             if timer_enabled:
                 elapsed = time.time() - self.start_time if self.start_time is not None else 0.0
                 if self.time_limit is not None:

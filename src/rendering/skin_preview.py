@@ -1,6 +1,7 @@
 """Still previews of cube skins for the customization page.
 
-A small software rasterizer draws an isometric 3x3 cube with numpy, evaluating the same
+A small software rasterizer draws an isometric cube (3x3 unless another size is asked for)
+with numpy, evaluating the same
 sticker patterns as the cube shader (Renderer._CUBE_FRAG) at time zero, so a preview looks
 like the cube in game without needing the OpenGL context.
 """
@@ -742,10 +743,11 @@ def _convex_sdf(x, y, verts):
 _geometry_cache = {}
 
 
-def _geometry(n):
-    """Everything about the preview that does not depend on the skin, for an n x n image:
-    the outline's coverage and, per cube face, its pixels and their cell coordinates."""
-    geo = _geometry_cache.get(n)
+def _geometry(n, grid=3):
+    """Everything about the preview that does not depend on the skin, for an n x n image of a
+    grid x grid cube: the outline's coverage and, per cube face, its pixels and their cell
+    coordinates."""
+    geo = _geometry_cache.get((n, grid))
     if geo is not None:
         return geo
     a = n * 0.45
@@ -762,7 +764,7 @@ def _geometry(n):
              (left, vec(left, mid), vec(left, bl)),
              (mid, vec(mid, right), vec(mid, bottom))]
     ys, xs = np.mgrid[0:n, 0:n].astype(np.float64) + 0.5
-    cell_px = 3.0 / a  # one pixel in cell units
+    cell_px = grid / a  # one pixel in cell units
 
     # Outline: the hexagon around the cube with rounded corners
     r_out = a * _OUTLINE_RADIUS
@@ -782,35 +784,45 @@ def _geometry(n):
         inside = (s >= -pad) & (s <= 1 + pad) & (t >= -pad) & (t <= 1 + pad) & (alpha > 0) & ~claimed
         claimed |= inside
         s, t = s[inside], t[inside]
-        i, j = np.clip(np.floor(s * 3), 0, 2), np.clip(np.floor(t * 3), 0, 2)
-        lx, ly = s * 3 - i - 0.5, t * 3 - j - 0.5
+        i, j = np.clip(np.floor(s * grid), 0, grid - 1), np.clip(np.floor(t * grid), 0, grid - 1)
+        lx, ly = s * grid - i - 0.5, t * grid - j - 0.5
         d_cubie = _rrect(lx, ly, _CUBIE_HALF, _CUBIE_RADIUS)
         parts.append({
-            "mask": inside, "lx": lx, "ly": ly, "k": (f * 9 + j * 3 + i).astype(int),
+            "mask": inside, "lx": lx, "ly": ly, "k": (f * grid * grid + j * grid + i).astype(int),
             "tile": _fill(_rrect(lx, ly, _STICKER_HALF, 0.12), cell_px)[:, None],
             "cubie": _fill(d_cubie, cell_px)[:, None],
             # Rounded cubie: its plastic darkens towards the edge like the bevel of the real one
             "bevel": _smoothstep(-_BEVEL, 0.0, d_cubie)[:, None],
         })
     geo = {"alpha": alpha, "faces": parts, "aa": cell_px * _PATTERN_SCALE}
-    _geometry_cache[n] = geo
+    _geometry_cache[(n, grid)] = geo
     return geo
 
 
-def render(skin, size):
-    """Surface (size x size, transparent background) showing the skin on an isometric cube
-    built like the real one: rounded cubies with seams between them, stickers on top."""
-    key = (skin["id"], int(size), tuple(map(tuple, RubiksCube.color_map.values())) if not skin["colors"] else None)
+def _facelets(grid):
+    """Facelet color indices for the three visible faces of a grid x grid preview."""
+    if grid == 3:
+        return np.array(_FACELETS)
+    # The same scrambled look for other sizes: a fixed random draw that uses every color
+    return (np.arange(3 * grid * grid) + np.random.default_rng(grid).integers(0, 6, 3 * grid * grid)) % 6
+
+
+def render(skin, size, grid=3):
+    """Surface (size x size, transparent background) showing the skin on an isometric
+    grid x grid cube built like the real one: rounded cubies with seams between them,
+    stickers on top."""
+    key = (skin["id"], int(size), grid,
+           tuple(map(tuple, RubiksCube.color_map.values())) if not skin["colors"] else None)
     surf = _cache.get(key)
     if surf is not None:
         return surf
 
     n = int(size) * 2  # supersampled
-    geo = _geometry(n)
+    geo = _geometry(n, grid)
     palette = skin["colors"] or RubiksCube.color_map
     colors = np.array([palette[i] for i in range(6)], dtype=np.float64)
     body = np.asarray(skin["body"], dtype=np.float64)
-    facelets = np.array(_FACELETS)
+    facelets = _facelets(grid)
 
     # Anything inside the outline that no face claims is seam (the dark gaps between cubies)
     rgb = np.empty((n, n, 3))

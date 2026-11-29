@@ -2,13 +2,23 @@ import pygame
 
 from src import cube_skins
 from src.managers.achievements_manager import ACHIEVEMENTS
+from src.rubiks_cube import CUBE_SIZES
 from src.rendering import skin_preview
 from src.ui import ui_style as ui
 from src.ui.menu.common import _batched
 
 
+# Shown on the cube size cards
+SIZE_DESCRIPTIONS = {
+    2: "Corners only. Small and quick, with no centers to guide you.",
+    3: "The classic. Hints, records and leaderboards are kept for this size.",
+    4: "Sixteen stickers a side and no fixed centers. Watch out for parity.",
+    5: "Twenty five stickers a side. Build the centers and edges before the finish.",
+}
+
+
 class CustomizationMixin:
-    """Customization page: pick a cube skin. Skins unlock with achievements."""
+    """Customization page: pick a cube size and a cube skin. Both unlock with achievements."""
 
     def _equipped_skin_id(self):
         if self.game and hasattr(self.game, "equipped_skin_id"):
@@ -30,6 +40,33 @@ class CustomizationMixin:
         if self.game:
             self.game.renderer.set_skin(skin_id)
         # The cards read the equipped skin when painted: redraw them
+        self.customization_menu.force_surface_cache_update()
+
+    def _equipped_cube_size(self):
+        """The size played in the selected mode: the 3x3 where only it is allowed."""
+        if self.game and hasattr(self.game, "active_cube_size"):
+            return self.game.active_cube_size()
+        return self.settings_manager.settings.get("cube_size", 3)
+
+    def _size_lock(self):
+        """Why only the 3x3 can be picked right now (multiplayer, the Daily Cube), or None."""
+        return self.game.cube_size_lock() if self.game and hasattr(self.game, "cube_size_lock") else None
+
+    def _size_unlocked(self, size):
+        achievement = CUBE_SIZES[size]
+        return not achievement or bool(self.achievements_manager and self.achievements_manager.is_unlocked(achievement))
+
+    def _size_available(self, size):
+        return self._size_unlocked(size) and (size == 3 or not self._size_lock())
+
+    def _equip_size(self, size):
+        if not self._size_available(size):
+            return
+        self.sound_manager.play("menu_apply")
+        self.settings_manager.settings["cube_size"] = size
+        self.settings_manager.save_settings()
+        if self.game:
+            self.game.apply_cube_size()
         self.customization_menu.force_surface_cache_update()
 
     @staticmethod
@@ -58,23 +95,47 @@ class CustomizationMixin:
                         unlocked / total if total else 0)
         self._surface(menu, summary)
         self._spacer(menu, 14)
-        self._text(menu, "Earn achievements to unlock new skins. The Classic skin uses the color scheme "
-                         "chosen in Settings.", ui.body_font(ui.SIZE_SMALL), ui.MUTED)
+        self._text(menu, "Earn achievements to unlock new cube sizes and skins. The Classic skin uses the "
+                         "color scheme chosen in Settings.", ui.body_font(ui.SIZE_SMALL), ui.MUTED)
+
+        gap = ui.px(16)
+        pad = ui.px(16)
+
+        def card_size(cols):
+            card_w = (width - gap * (cols - 1)) // cols
+            preview = min(card_w - 2 * pad, ui.px(168))
+            card_h = (2 * pad + preview + ui.px(12) + ui.body_font(ui.SIZE_BODY, bold=True).get_linesize()
+                      + 3 * ui.body_font(ui.SIZE_CAPTION).get_linesize()
+                      + ui.body_font(ui.SIZE_CAPTION, bold=True).get_height() + ui.px(10))
+            return card_w, card_h, preview
+
+        # Cube sizes: one row. Picking one starts a new game of the current mode on it.
+        self._section(menu, "Cube size", top=28)
+        self._text(menu, "Hints, records, leaderboards, the Daily Cube and multiplayer use the 3x3.",
+                   ui.body_font(ui.SIZE_SMALL), ui.MUTED)
+        self._spacer(menu, 14)
+        sizes = list(CUBE_SIZES)
+        card_w, card_h, preview = card_size(len(sizes))
+        frame = menu.add.frame_h(width, card_h, padding=0)
+        frame._pack_margin_warning = False
+        for col, size in enumerate(sizes):
+            if col:
+                frame.pack(menu.add.horizontal_margin(gap))
+            widget = self._custom_button(menu, f"{size}x{size}", lambda n=size: self._equip_size(n),
+                                         card_w, card_h, self._paint_size_card,
+                                         button_id=f"size_{size}", size=size, preview=preview)
+            widget.readonly = not self._size_available(size)
+            frame.pack(widget)
+
         self._section(menu, "Cube skins", top=28)
 
         # As many columns as fit while every skin name still shows in full
-        gap = ui.px(16)
-        pad = ui.px(16)
         name_f = ui.body_font(ui.SIZE_BODY, bold=True)
         longest = max(name_f.size(skin["name"])[0] for skin in cube_skins.SKINS)
         cols = 4
         while cols > 2 and (width - gap * (cols - 1)) // cols - 2 * pad < longest:
             cols -= 1
-        card_w = (width - gap * (cols - 1)) // cols
-        preview = min(card_w - 2 * pad, ui.px(168))
-        card_h = (2 * pad + preview + ui.px(12) + ui.body_font(ui.SIZE_BODY, bold=True).get_linesize()
-                  + 3 * ui.body_font(ui.SIZE_CAPTION).get_linesize()
-                  + ui.body_font(ui.SIZE_CAPTION, bold=True).get_height() + ui.px(10))
+        card_w, card_h, preview = card_size(cols)
 
         skins = cube_skins.SKINS
         for row in range(0, len(skins), cols):
@@ -92,9 +153,28 @@ class CustomizationMixin:
                 self._spacer(menu, 16)
         self._spacer(menu, 48)
 
+    def _paint_size_card(self, surface, rect, d, hovered, focused, locked):
+        size = d["size"]
+        skin = cube_skins.get_skin(self._equipped_skin_id())
+        if not locked:
+            text = SIZE_DESCRIPTIONS[size]
+        elif not self._size_unlocked(size):
+            text = self._skin_requirement({"unlock": CUBE_SIZES[size]})
+        else:
+            text = self._size_lock()
+        self._paint_card(surface, rect, d, hovered, focused, locked, f"{size}x{size}", text,
+                         skin_preview.render(skin, d["preview"], size),
+                         not locked and size == self._equipped_cube_size())
+
     def _paint_skin_card(self, surface, rect, d, hovered, focused, locked):
         skin = d["skin"]
-        equipped = not locked and skin["id"] == self._equipped_skin_id()
+        text = self._skin_requirement(skin) if locked else skin["description"]
+        self._paint_card(surface, rect, d, hovered, focused, locked, skin["name"], text,
+                         skin_preview.render(skin, d["preview"]),
+                         not locked and skin["id"] == self._equipped_skin_id(), skin.get("animated"))
+
+    def _paint_card(self, surface, rect, d, hovered, focused, locked, name, text, img, equipped, animated=False):
+        """A customization card: preview, name, description (or how to unlock it) and status."""
         rad = ui.radius(14)
         ui.fill_rect(surface, ui.SURFACE_2 if hovered else ui.SURFACE, rect, rad)
         border = ui.ACCENT if equipped else (ui.MUTED if hovered else ui.LINE)
@@ -104,7 +184,6 @@ class CustomizationMixin:
 
         pad = ui.px(16)
         size = d["preview"]
-        img = skin_preview.render(skin, size)
         img_rect = img.get_rect(midtop=(rect.centerx, rect.y + pad))
         if locked:
             img = img.copy()
@@ -120,11 +199,10 @@ class CustomizationMixin:
         name_f = ui.body_font(ui.SIZE_BODY, bold=True)
         small = ui.body_font(ui.SIZE_CAPTION)
         tag_f = ui.body_font(ui.SIZE_CAPTION, bold=True)
-        ui.draw_text(surface, ui.ellipsize(skin["name"], name_f, tw), name_f,
+        ui.draw_text(surface, ui.ellipsize(name, name_f, tw), name_f,
                      ui.TEXT if not locked else (205, 209, 216), (x, y))
         y += name_f.get_linesize()
 
-        text = self._skin_requirement(skin) if locked else skin["description"]
         lines = ui.wrap(text, small, tw)
         if len(lines) > 3:
             lines = lines[:3]
@@ -142,7 +220,7 @@ class CustomizationMixin:
             status, color = "Select", ui.TEXT if hovered else ui.MUTED
         ui.draw_text(surface, status, tag_f, color, (x, bottom), "bottomleft")
         # The animated tag sits on the status line so the name keeps the full width
-        if skin.get("animated"):
+        if animated:
             ui.draw_text(surface, "Animated", tag_f, ui.DAILY if not locked else ui.DIM,
                          (rect.right - pad, bottom), "bottomright")
 

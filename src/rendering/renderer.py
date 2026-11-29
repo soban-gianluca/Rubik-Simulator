@@ -3,12 +3,14 @@ from pygame.locals import *
 import numpy as np
 import math
 import time
+import itertools
 from OpenGL.GL import *
 from OpenGL.GLU import *
 from utils.path_helper import resource_path
 from src.rendering import backgrounds
 from src.ui import ui_style as ui
 from src import cube_skins
+from src.rubiks_cube import parse_turn
 
 class Renderer:
     def __init__(self, width=1280, height=720, cube_path="utils/cube.obj"):
@@ -127,45 +129,22 @@ class Renderer:
         if self.is_animating:
             return False  # Already animating
         
-        # Define which cubes belong to each face and rotation axis
-        face_definitions = {
-            'R': {'axis': (1, 0, 0), 'cubes': [(1, y, z) for y in [-1, 0, 1] for z in [-1, 0, 1]]},
-            'L': {'axis': (-1, 0, 0), 'cubes': [(-1, y, z) for y in [-1, 0, 1] for z in [-1, 0, 1]]},
-            'U': {'axis': (0, 1, 0), 'cubes': [(x, 1, z) for x in [-1, 0, 1] for z in [-1, 0, 1]]},
-            'D': {'axis': (0, -1, 0), 'cubes': [(x, -1, z) for x in [-1, 0, 1] for z in [-1, 0, 1]]},
-            'F': {'axis': (0, 0, 1), 'cubes': [(x, y, 1) for x in [-1, 0, 1] for y in [-1, 0, 1]]},
-            'B': {'axis': (0, 0, -1), 'cubes': [(x, y, -1) for x in [-1, 0, 1] for y in [-1, 0, 1]]},
-            # Slice moves
-            'M': {'axis': (-1, 0, 0), 'cubes': [(0, y, z) for y in [-1, 0, 1] for z in [-1, 0, 1]]},  # Middle slice (same direction as L)
-            'E': {'axis': (0, -1, 0), 'cubes': [(x, 0, z) for x in [-1, 0, 1] for z in [-1, 0, 1]]},  # Equatorial slice (same direction as D)
-            'S': {'axis': (0, 0, 1), 'cubes': [(x, y, 0) for x in [-1, 0, 1] for y in [-1, 0, 1]]}   # Standing slice (same direction as F)
-        }
-        
-        if face_name not in face_definitions:
+        # The layer and axis come from the cube model, so every size animates its own layers
+        turn = parse_turn(face_name, self.rubiks_cube.n)
+        if turn is None:
             return False
-        
+        axis, layer, sign = turn
+
         # Set up animation
         self.is_animating = True
         self.animation_start_time = time.time()
         self.animating_face = face_name
-        self.animation_axis = face_definitions[face_name]['axis']
-        
-        # Handle animation direction: face moves vs slice moves need different logic
-        if face_name in ['M', 'E', 'S']:
-            # Slice moves: keep original direction (they weren't flipped in the logic)
-            self.animation_angle_total = 90 if clockwise else -90
-        else:
-            # Face moves: use flipped direction to match the corrected logic
-            self.animation_angle_total = -90 if clockwise else 90
+        self.animation_axis = tuple(1 if i == axis else 0 for i in range(3))
+        self.animation_angle_total = 90 * (sign if clockwise else -sign)
         self.animation_clockwise = clockwise
-        
-        # Find cubes that are part of this face
-        face_cube_positions = face_definitions[face_name]['cubes']
-        self.animation_cubes = []
-        
-        for cube in self.cubes:
-            if cube['grid_pos'] in face_cube_positions:
-                self.animation_cubes.append(cube)
+
+        # Find cubes that are part of this layer
+        self.animation_cubes = [cube for cube in self.cubes if cube['index'][axis] == layer]
         
         return True
     
@@ -220,31 +199,37 @@ class Renderer:
         for slot, orient in landed.items():
             by_slot[slot]['grain_orient'] = orient
 
+    def cubie_scale(self):
+        """Size of one cubie relative to a 3x3 cubie: bigger cubes keep about the same overall size."""
+        return 3.0 / self.rubiks_cube.n
+
+    def cube_half_extent(self):
+        """Distance from the cube's center to its outer sticker surface (for mouse picking)."""
+        n = self.rubiks_cube.n
+        return self.cubie_scale() * ((n - 1) / 2 * self.cube_spacing * 0.85 + 0.8 * 0.27)
+
     def initialize_cubes(self):
-        """Initialize the position and colors for each small cube in the 3x3x3 grid"""
+        """Initialize the position and colors for each small cube in the n x n x n grid"""
         self.cubes = []
-        # Create 3x3x3 grid of cubes
-        scale_factor = 0.85
-        for x in range(-1, 2):
-            for y in range(-1, 2):
-                for z in range(-1, 2):
-                    # Calculate position
-                    position = [
-                        x * self.cube_spacing * scale_factor,
-                        y * self.cube_spacing * scale_factor,
-                        z * self.cube_spacing * scale_factor
-                    ]
-                    
-                    self.cubes.append({
-                        'position': position,
-                        'grid_pos': (x, y, z),  # Store grid position for updates
-                        # Orientation of the piece in this slot, so its grain turns with it
-                        'grain_orient': np.identity(3, dtype=np.float32),
-                    })
+        n = self.rubiks_cube.n
+        # One step between neighboring cubies, in grid_pos units (doubled, centered coordinates)
+        step = self.cube_spacing * 0.85 * self.cubie_scale() / 2
+        for x, y, z in itertools.product(range(n), repeat=3):
+            grid_pos = (2 * x - (n - 1), 2 * y - (n - 1), 2 * z - (n - 1))
+            self.cubes.append({
+                'position': [c * step for c in grid_pos],
+                'grid_pos': grid_pos,  # doubled, centered position (see RubiksCube)
+                'index': (x, y, z),    # layer along each axis
+                # Orientation of the piece in this slot, so its grain turns with it
+                'grain_orient': np.identity(3, dtype=np.float32),
+            })
         self.update_cube_colors()
 
     def update_cube_colors(self):
         """Update cube colors based on current Rubik's cube state and the skin"""
+        if len(self.cubes) != self.rubiks_cube.n ** 3:
+            self.initialize_cubes()  # a cube of another size was put in: rebuild the cubies
+            return
         for cube in self.cubes:
             x, y, z = cube['grid_pos']
             ids = [self.rubiks_cube.get_color_index(x, y, z, face_index) for face_index in range(6)]
@@ -1324,7 +1309,7 @@ void main() {
         return math.cos(math.radians(self.rotation_x)) < 0
         
     def render_cube(self):
-        """Render the 3x3x3 Rubik's cube using individual cubes with animation"""
+        """Render the Rubik's cube using individual cubes with animation"""
         if not hasattr(self, 'face_display_lists'):
             return
         
@@ -1384,7 +1369,8 @@ void main() {
                 glTranslatef(position[0], position[1], position[2])
             
             # Scale the cube
-            glScalef(0.8, 0.8, 0.8)
+            scale = 0.8 * self.cubie_scale()
+            glScalef(scale, scale, scale)
             
             if textured:
                 glUniform3fv(self._stickers_loc, 6, cube['colors_flat'])

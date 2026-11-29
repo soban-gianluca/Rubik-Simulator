@@ -68,6 +68,7 @@ class SettingsManager:
             "show_scramble_animation": True,
             "color_scheme": "standard",
             "cube_skin": "classic",
+            "cube_size": 3,
             "difficulty_skyboxes": {
                 "freeplay": "utils/skyboxes/skybox_freeplay.png",
                 "easy": "utils/skyboxes/skybox_easy.jpg",

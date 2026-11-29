@@ -208,7 +208,7 @@ class MultiplayerMixin:
             self.menu.toggle()
         self.results_window.show_match_results(data["standings"], self.mp.user_id, self.menu.selected_difficulty,
                                                ended_by_host=data["reason"] == "ended_by_host")
-        if data["reason"] != "ended_by_host":
+        if data["reason"] != "ended_by_host" and any(s["id"] == self.mp.user_id for s in data["standings"]):
             self.enqueue_achievement_notifications(self.achievements_manager.record_match(
                 data["standings"], self.mp.user_id, self.menu.selected_difficulty,
                 resumed=self._mp_resumed, ping_ms=self._mp_finish_ping))

@@ -17,6 +17,7 @@ import random
 import time
 
 from src.managers.realtime_client import RealtimeClient
+from src.rubiks_cube import RubiksCube
 
 MAX_PLAYERS = 8
 MODES = ["easy", "medium", "hard", "limited_time", "limited_moves"]
@@ -32,6 +33,14 @@ CHAT_HISTORY = 50        # messages kept
 CHAT_RATE = 5            # messages a player can send...
 CHAT_WINDOW = 5.0        # ...in this many seconds, like Discord's rate limit
 CHAT_JITTER = 1.0        # receivers allow this much bunching from network delays
+NAME_MAX = 20            # characters of a player name (as in the profile)
+MAX_SEQ = 5000           # moves in a player's move list
+MAX_SCRAMBLE = 200       # moves in a match scramble
+MAX_TPS = 20             # faster solves are not believed (the record is about 15 turns per second)
+# Every quarter turn a 3x3 match records: faces, inner layers from a face ("2R") and slices
+VALID_MOVES = ({f"{d}{f}{p}" for d in ("", "2") for f in "RLUDFB" for p in ("", "'")}
+               | {f"{s}{p}" for s in "MES" for p in ("", "'")})
+STATUSES = ("waiting", "solving", "solved", "failed", "left")
 
 
 def quality(status, latency_ms, loss):
@@ -54,6 +63,70 @@ def clean_chat(text):
     return " ".join(text.split())[:CHAT_MAX_LENGTH]
 
 
+# ---------------------------------------------------------------- checks of incoming data
+# Anyone in the channel can send anything: every field is checked before it is used, and a
+# message with a field that does not check out is ignored.
+def _number(value, low, high, default=None):
+    """A number clamped to [low, high], or ``default`` if it is not a number."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value:  # (NaN)
+        return default
+    return min(max(value, low), high)
+
+
+def _int(value, low, high, default=None):
+    value = _number(value, low, high)
+    return default if value is None else int(value)
+
+
+def _name(value):
+    return clean_chat(value)[:NAME_MAX] or "Player"
+
+
+def _id(value):
+    return value if isinstance(value, str) and 0 < len(value) <= 64 else None
+
+
+def _status(value, allowed=STATUSES):
+    return value if isinstance(value, str) and value in allowed else None
+
+
+def _moves(value, limit):
+    """A list of valid move names, or None."""
+    if not isinstance(value, list) or len(value) > limit:
+        return None
+    if not all(isinstance(m, str) and m in VALID_MOVES for m in value):
+        return None
+    return list(value)
+
+
+def _clean_match(value):
+    if not isinstance(value, dict):
+        return None
+    scramble = _moves(value.get("scramble"), MAX_SCRAMBLE)
+    match_id = value.get("id")
+    if (scramble is None or not isinstance(match_id, str) or not 0 < len(match_id) <= 32
+            or _status(value.get("mode"), MODES) is None):
+        return None
+    return {"id": match_id, "mode": value["mode"], "time_limit": _int(value.get("time_limit"), 1, 3600),
+            "move_limit": _int(value.get("move_limit"), 1, 1000), "scramble": scramble}
+
+
+def _clean_players(value):
+    """A player list (lobby state or standings), or None if any entry is broken."""
+    if not isinstance(value, list) or len(value) > MAX_PLAYERS:
+        return None
+    players = []
+    for entry in value:
+        if not isinstance(entry, dict) or _id(entry.get("id")) is None:
+            return None
+        players.append({"id": entry["id"], "name": _name(entry.get("name")),
+                        "moves": _int(entry.get("moves"), 0, MAX_SEQ, 0),
+                        "time": float(_number(entry.get("time"), 0, 86400, 0)),
+                        "status": _status(entry.get("status")) or "waiting",
+                        "ping": _int(entry.get("ping"), 0, 99999), "seq": _moves(entry.get("seq"), MAX_SEQ) or []})
+    return players
+
+
 class MultiplayerManager:
     def __init__(self, user_manager):
         self.user_manager = user_manager
@@ -74,6 +147,7 @@ class MultiplayerManager:
         self.banned = set()
         self.pending = {}          # id -> name, waiting for the running match to end (host only)
         self.match = None
+        self._match_started_at = None  # local time the match started (unknown after a rejoin)
         self.last_standings = None
         self.chat = []             # {"id", "name", "text", "at"}, oldest first
         self._chat_times = {}      # id -> times of that player's recent messages (rate limit)
@@ -374,7 +448,7 @@ class MultiplayerManager:
             event, payload = data
             if not isinstance(payload, dict):
                 return  # malformed: anyone in the channel can send anything
-            sender = payload.get("from")
+            sender = _id(payload.get("from"))
             if sender and sender != self.user_id:
                 self._on_broadcast(event, sender, payload)
 
@@ -420,7 +494,7 @@ class MultiplayerManager:
         host_msg = sender == self.host_id
 
         if event == "join_request" and self.is_host():
-            self._on_join_request(sender, payload.get("name") or "Player")
+            self._on_join_request(sender, _name(payload.get("name")))
         elif event == "lobby_state":
             # From the host, or from a guest that took over after the host dropped
             host_gone = self.host_id not in self.players or not self.players[self.host_id]["connected"]
@@ -431,7 +505,7 @@ class MultiplayerManager:
         elif event == "join_rejected" and payload.get("target") == self.user_id:
             self._on_rejected(payload.get("reason"))
         elif event == "kick" and host_msg:
-            target = payload.get("target")
+            target = _id(payload.get("target"))
             if target == self.user_id:
                 self.leave(silent=True)
                 self._events.append(("popup", "Removed from lobby", "The host removed you from the lobby."))
@@ -440,7 +514,7 @@ class MultiplayerManager:
                 self._events.append(("banner", f"{self.players[target]['name']} was removed from the lobby"))
                 self._remove_player(target)
         elif event == "host_transfer" and host_msg:
-            new_host = payload.get("new_host")
+            new_host = _id(payload.get("new_host"))
             if new_host not in self.players:
                 return
             old_name = self.players[sender]["name"] if sender in self.players else "The host"
@@ -469,22 +543,64 @@ class MultiplayerManager:
                 times.append(time.time())
                 self._add_chat(sender, self.players[sender]["name"], text)
         elif event == "match_start" and host_msg:
-            self._begin_match({k: payload.get(k) for k in ("id", "mode", "time_limit", "move_limit", "scramble")})
+            match = _clean_match(payload)
+            if match:
+                self._begin_match(match)
         elif event == "player_update":
             p = self.players.get(sender)
             if p is None:
                 return
-            p["ping"] = payload.get("ping")
+            p["ping"] = _int(payload.get("ping"), 0, 99999)
             if self.match and payload.get("match_id") == self.match["id"]:
-                p.update(moves=payload.get("moves", 0), time=payload.get("time", 0),
-                         status=payload.get("status", "solving"), seq=payload.get("seq") or [],
-                         time_at=time.time())
-                self._check_match_end()
+                self._on_player_update(p, payload)
         elif event == "match_resume" and host_msg and payload.get("target") == self.user_id:
-            self._on_resume(payload)
+            match = _clean_match(payload.get("match"))
+            seq = _moves(payload.get("seq"), MAX_SEQ)
+            status = _status(payload.get("status"), ("solving", "solved", "failed"))
+            if match and seq is not None and status:
+                self._on_resume({"match": match, "moves": _int(payload.get("moves"), 0, MAX_SEQ, len(seq)),
+                                 "time": float(_number(payload.get("time"), 0, 86400, 0)),
+                                 "status": status, "seq": seq})
         elif event == "match_end" and host_msg:
-            if self.match and payload.get("match_id") == self.match["id"]:
-                self._end_match_locally(payload.get("reason"), payload.get("standings") or [])
+            standings = _clean_players(payload.get("standings"))
+            if self.match and payload.get("match_id") == self.match["id"] and standings is not None:
+                reason = "ended_by_host" if payload.get("reason") == "ended_by_host" else "finished"
+                self._end_match_locally(reason, [{k: s[k] for k in ("id", "name", "moves", "time", "status")}
+                                                 for s in standings])
+
+    def _on_player_update(self, p, payload):
+        """Another player's moves, clock and status during the match."""
+        seq = _moves(payload.get("seq"), MAX_SEQ)
+        status = _status(payload.get("status"), ("solving", "solved", "failed"))
+        if seq is None or status is None:
+            return
+        moves = _int(payload.get("moves"), 0, MAX_SEQ, 0)
+        seconds = float(_number(payload.get("time"), 0, 86400, 0))
+        if p["status"] in ("solved", "failed") and status != p["status"]:
+            return  # a finished result stands
+        if status == "solved" and p["status"] != "solved" and not self._solve_is_real(moves, seconds, seq):
+            status = "failed"
+            if p["status"] != "failed":
+                self._events.append(("banner", f"{p['name']}'s solve did not check out and counts as failed"))
+        p.update(moves=moves, time=seconds, status=status, seq=seq, time_at=time.time())
+        self._check_match_end()
+
+    def _solve_is_real(self, moves, seconds, seq):
+        """A reported solve counts only if the shared scramble plus the player's own moves
+        leave the cube solved, within the match's limits and at a human speed."""
+        match = self.match
+        if not seq or moves != len(seq) or moves > seconds * MAX_TPS + 2:
+            return False
+        if match["mode"] == "limited_moves" and match.get("move_limit") and moves > match["move_limit"]:
+            return False
+        if match["mode"] == "limited_time" and match.get("time_limit") and seconds > match["time_limit"] + 1:
+            return False
+        if self._match_started_at and seconds > time.time() - self._match_started_at + 2:
+            return False  # longer than the match has been running here
+        cube = RubiksCube(3)
+        for move in match["scramble"] + seq:
+            cube.execute_move(move)
+        return cube.is_solved()
 
     def _on_join_request(self, pid, name):
         if pid in self.banned:
@@ -526,22 +642,24 @@ class MultiplayerManager:
 
     def _apply_state(self, state):
         """Take the host's lobby state. Connection flags come from our own presence view."""
-        if self.user_id not in [p["id"] for p in state.get("players", [])]:
-            return  # not admitted (yet)
+        players = _clean_players(state.get("players"))
+        if players is None or self.user_id not in [p["id"] for p in players]:
+            return  # broken, or not admitted (yet)
         first = self.phase in ("joining", "waiting")
         host_changed = not first and state.get("host_id") != self.host_id
         self.host_id = state.get("host_id")
-        self.mode = state.get("mode", self.mode)
-        self.time_limit = state.get("time_limit", self.time_limit)
-        self.move_limit = state.get("move_limit", self.move_limit)
+        self.mode = _status(state.get("mode"), MODES) or self.mode
+        self.time_limit = _int(state.get("time_limit"), 1, 3600, self.time_limit)
+        self.move_limit = _int(state.get("move_limit"), 1, 1000, self.move_limit)
         old = self.players
         self.players = {}
-        for entry in state.get("players", []):
+        for entry in players:
             pid = entry["id"]
             prev = old.get(pid, {})
-            p = self._player(pid, entry.get("name", "Player"))
-            p.update(moves=entry.get("moves", 0), time=entry.get("time", 0), status=entry.get("status", "waiting"),
-                     ping=entry.get("ping", prev.get("ping")), seq=entry.get("seq") or prev.get("seq", []))
+            p = self._player(pid, entry["name"])
+            p.update(moves=entry["moves"], time=entry["time"], status=entry["status"],
+                     ping=entry["ping"] if entry["ping"] is not None else prev.get("ping"),
+                     seq=entry["seq"] or prev.get("seq", []))
             if pid != self.user_id and pid not in self.presence and self._presence_synced:
                 p["connected"] = False
                 p["dropped_at"] = prev.get("dropped_at") or time.time()
@@ -562,6 +680,7 @@ class MultiplayerManager:
         if self.in_match() and self.match and self.match.get("id") == match.get("id"):
             return  # never left it (a reconnect inside the same session)
         self.match = match
+        self._match_started_at = None
         self.phase = "match"
         self.mode = match.get("mode", self.mode)
         self.time_limit = match.get("time_limit")
@@ -576,6 +695,7 @@ class MultiplayerManager:
     # ------------------------------------------------------------ matches
     def _begin_match(self, match):
         self.match = match
+        self._match_started_at = time.time()
         self.phase = "match"
         self.mode = match["mode"]
         self.time_limit = match["time_limit"]

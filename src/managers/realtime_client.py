@@ -115,6 +115,8 @@ class RealtimeClient:
             msg = json.loads(raw)
         except ValueError:
             return
+        if not isinstance(msg, dict) or not isinstance(msg.get("payload") or {}, dict):
+            return  # broadcasts carry what other clients sent: ignore anything malformed
         event, payload, ref = msg.get("event"), msg.get("payload") or {}, msg.get("ref")
         if event == "phx_reply":
             if ref is not None and ref == self._hb_ref:

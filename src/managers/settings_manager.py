@@ -50,8 +50,8 @@ class SettingsManager:
             "show_fps": False,
             "volume": 50,  # Keep this for backward compatibility
             "audio": {
-                "master_volume": 50,
-                "music_volume": 70,
+                "master_volume": 70,
+                "music_volume": 50,
                 "effects_volume": 60,
                 "menu_volume": 50
             },

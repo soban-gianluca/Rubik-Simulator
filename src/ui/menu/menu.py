@@ -54,6 +54,8 @@ class Menu(WidgetsMixin, SettingsMixin, NavigationMixin, StatsMixin, ProfileMixi
 
         # Profile form state
         self.user_setup_active = False
+        self.user_setup_on_done = None
+        self.user_edit_from_main = False
         self.user_setup_username = ""
         self.user_setup_region_index = 0
         self.username_error = None
@@ -117,6 +119,7 @@ class Menu(WidgetsMixin, SettingsMixin, NavigationMixin, StatsMixin, ProfileMixi
         self._paint_state = None  # what the custom painted widgets were last drawn with (see _draw_page)
         self.header_back_rect = None
         self.credits_rect = None
+        self.profile_rect = None
         self.update_checker = UpdateChecker()
         self.update_rect = None
         self._skip_pygame_menu_update_once = False
@@ -427,6 +430,8 @@ class Menu(WidgetsMixin, SettingsMixin, NavigationMixin, StatsMixin, ProfileMixi
         if self._scroll is None or self._scroll[0] is not sbar:
             value = float(sbar.get_value())
             self._scroll = [sbar, value, value, time.time()]
+            # A hover change repaints the whole page: hold it until the scroll settles
+            self.hover_widget = None
         self._scroll[2] = min(max(self._scroll[2] - amount * ui.px(110), lo), hi)
 
     def _step_scroll(self):
@@ -445,7 +450,8 @@ class Menu(WidgetsMixin, SettingsMixin, NavigationMixin, StatsMixin, ProfileMixi
         lo, hi = sbar.get_minmax()
         sbar._set_slider_position((pos - lo) * (sbar._page_ctrl_length - sbar._page_step) / (hi - lo))
         self._scroll = None if pos == target else [sbar, pos, target, now]
-        self._update_hover(pygame.mouse.get_pos())
+        if self._scroll is None:
+            self._update_hover(pygame.mouse.get_pos())
 
     def handle_event(self, event):
         """Handle an event. Returns True if the menu consumed it."""
@@ -484,7 +490,8 @@ class Menu(WidgetsMixin, SettingsMixin, NavigationMixin, StatsMixin, ProfileMixi
 
         if event.type == pygame.MOUSEMOTION:
             self.keyboard_mode = False
-            self._update_hover(event.pos)
+            if self._scroll is None:
+                self._update_hover(event.pos)
         elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
             self.keyboard_mode = False
             if (self.pages.get(menu, {}).get("kind") == "page" and self.header_back_rect
@@ -494,6 +501,10 @@ class Menu(WidgetsMixin, SettingsMixin, NavigationMixin, StatsMixin, ProfileMixi
             if (self.pages.get(menu, {}).get("kind") == "main" and self.credits_rect
                     and self.credits_rect.collidepoint(event.pos)):
                 self._open_credits()
+                return True
+            if (self.pages.get(menu, {}).get("kind") == "main" and self.profile_rect
+                    and self.profile_rect.collidepoint(event.pos)):
+                self._open_user_edit(from_main=True)
                 return True
             if (self.pages.get(menu, {}).get("kind") == "main" and self.update_rect
                     and self.update_rect.collidepoint(event.pos)):
@@ -559,7 +570,7 @@ class Menu(WidgetsMixin, SettingsMixin, NavigationMixin, StatsMixin, ProfileMixi
                 and self.header_back_rect.collidepoint(mouse_pos)):
             hand = True
         elif (self.pages.get(self.current_menu, {}).get("kind") == "main"
-                and any(r and r.collidepoint(mouse_pos) for r in (self.credits_rect, self.update_rect))):
+                and any(r and r.collidepoint(mouse_pos) for r in (self.credits_rect, self.profile_rect, self.update_rect))):
             hand = True
         else:
             widget = self._widget_at(mouse_pos)
@@ -626,7 +637,7 @@ class Menu(WidgetsMixin, SettingsMixin, NavigationMixin, StatsMixin, ProfileMixi
         form_w = min(L.content_w, ui.px(620))
         self.user_setup_menu = self._page("", self._back_from_user_setup, kind="dialog", width=form_w, motion_select=False)
         self._create_user_setup_content()
-        self.user_edit_menu = self._page("", self._back_to_statistics, kind="dialog", width=form_w, motion_select=False)
+        self.user_edit_menu = self._page("", self._back_from_user_edit, kind="dialog", width=form_w, motion_select=False)
         self._create_user_edit_content()
 
         self.quit_confirmation_menu = self._page("", self._cancel_quit, kind="dialog", width=min(L.content_w, ui.px(560)))

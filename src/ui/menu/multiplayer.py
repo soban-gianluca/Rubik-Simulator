@@ -33,7 +33,7 @@ class MultiplayerMixin:
         if not silent:
             self.sound_manager.play("menu_select")
         if not self.user_manager.is_setup_completed():
-            self.show_user_setup()
+            self.show_user_setup(on_done=lambda: self.open_multiplayer(silent=True))
             return
         if self.mp.in_lobby() or self.mp.phase == "waiting":
             self._build_lobby_page(self.lobby_menu)

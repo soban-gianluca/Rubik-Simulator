@@ -25,10 +25,20 @@ class CustomizationMixin:
             return self.game.equipped_skin_id()
         return self.settings_manager.settings.get("cube_skin", cube_skins.DEFAULT_SKIN)
 
+    def _customization_signature(self):
+        """What the page layout depends on: which cards are locked. The rest is painted live."""
+        return (tuple(cube_skins.is_unlocked(skin, self.achievements_manager) for skin in cube_skins.SKINS),
+                tuple(self._size_available(size) for size in CUBE_SIZES))
+
     def _open_customization(self):
         self.sound_manager.play("menu_select")
-        self._create_customization_content()
-        self._change_menu(self.customization_menu)
+        menu = self.customization_menu
+        # Rebuilding takes about half a second: only do it when a card was unlocked or locked
+        if menu in self._unbuilt or getattr(self, "_customization_sig", None) != self._customization_signature():
+            self._create_customization_content()
+        else:
+            menu.force_surface_cache_update()  # the equipped skin or color scheme may have changed
+        self._change_menu(menu)
 
     def _equip_skin(self, skin_id):
         skin = cube_skins.get_skin(skin_id)
@@ -82,6 +92,7 @@ class CustomizationMixin:
     def _create_customization_content(self):
         menu = self.customization_menu
         menu.clear()
+        self._customization_sig = self._customization_signature()
         width = self.pages[menu]["width"]
         manager = self.achievements_manager
         unlocked, total = cube_skins.unlocked_count(manager)
@@ -116,6 +127,10 @@ class CustomizationMixin:
         self._spacer(menu, 14)
         sizes = list(CUBE_SIZES)
         card_w, card_h, preview = card_size(len(sizes))
+        # Draw the previews now (the page is built at startup) so the first open is not slow
+        equipped = cube_skins.get_skin(self._equipped_skin_id())
+        for size in sizes:
+            skin_preview.render(equipped, preview, size)
         frame = menu.add.frame_h(width, card_h, padding=0)
         frame._pack_margin_warning = False
         for col, size in enumerate(sizes):
@@ -138,6 +153,8 @@ class CustomizationMixin:
         card_w, card_h, preview = card_size(cols)
 
         skins = cube_skins.SKINS
+        for skin in skins:
+            skin_preview.render(skin, preview)
         for row in range(0, len(skins), cols):
             frame = menu.add.frame_h(width, card_h, padding=0)
             frame._pack_margin_warning = False

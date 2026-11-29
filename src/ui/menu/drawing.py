@@ -212,17 +212,24 @@ class DrawingMixin:
         if ic:
             screen.blit(ic, ic.get_rect(center=credits.center))
 
+        self.profile_rect = None
         if not self.user_manager.is_setup_completed():
             return
+        # Edit profile button between the name and the credits button
+        label = "Edit profile"
+        btn_w = ui.px(40) + ui.px(10) + ui.fs(ui.SIZE_SMALL) + ui.px(2) + ui.text_width(
+            label, ui.body_font(ui.SIZE_SMALL, bold=True))
+        profile = pygame.Rect(0, 0, btn_w, size)
+        profile.midright = (credits.left - ui.px(12), credits.centery)
+        self.profile_rect = profile
+        ui.button(screen, profile, label, "secondary", hovered=profile.collidepoint(pygame.mouse.get_pos()),
+                  icon_name="user-edit", ref_font=ui.SIZE_SMALL)
+
         name = self.user_manager.get_username() or ""
         region = self.user_manager.get_region() or ""
         text = f"{name}  ·  {region}" if region else name
-        ic = ui.icon("user-edit", small.get_height(), ui.MUTED)
         x = L.panel_pad + ui.px(24)
-        if ic:
-            screen.blit(ic, ic.get_rect(midleft=(x, y - small.get_height() // 2)))
-            x += ic.get_width() + ui.px(10)
-        max_w = credits.left - ui.px(16) - x
+        max_w = profile.left - ui.px(16) - x
         ui.draw_text(screen, ui.ellipsize(text, small, max_w), small, ui.MUTED, (x, y), "bottomleft")
 
     def _draw_update_banner(self, screen):

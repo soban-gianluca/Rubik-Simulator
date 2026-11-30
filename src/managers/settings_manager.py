@@ -48,7 +48,7 @@ class SettingsManager:
             "hdr_enabled": False,
             "hdr_paper_white": 200,
             "show_fps": False,
-            "volume": 50,  # Keep this for backward compatibility
+            "volume": 50,
             "audio": {
                 "master_volume": 70,
                 "music_volume": 50,
@@ -58,7 +58,7 @@ class SettingsManager:
             "auto_rotate": False,
             "auto_rotate_speed": 0.2,
             "background": "skybox",
-            "background_style": "auto",
+            "background_style": "auto_solid",
             "background_stars": True,
             "antialiasing": "msaa4",
             "vsync": "off",

@@ -288,7 +288,10 @@ class MouseInteraction:
         # component (up/down) and the horizontal component (left/right). Compensate by
         # flipping the whole drag vector so the direction logic below - which assumes an
         # upright camera - still produces the correct, non-inverted move.
-        if self.renderer.is_upside_down():
+        # This only applies to the side faces: pitch never changes the screen-space x axis,
+        # and on the top/bottom faces screen "up" always stays toward the back/front, so
+        # their direction mapping below already stays correct past vertical.
+        if face not in ('top', 'bottom') and self.renderer.is_upside_down():
             dx = -dx
             dy = -dy
 

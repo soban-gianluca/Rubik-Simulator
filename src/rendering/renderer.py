@@ -1263,7 +1263,15 @@ void main() {
         # and end up upside down. Once that happens, a rightward mouse drag needs to
         # keep turning the view the way the (now inverted) viewer expects, so flip the
         # azimuth input while upside down rather than applying it raw.
-        if self.is_upside_down():
+        # When the top or bottom face is the one pointed at the camera (pitch within 45deg
+        # of straight up/down), the bottom view must behave like the top view seen from
+        # the other side, so the azimuth flips whenever the camera is below the cube.
+        pitch = math.radians(self.rotation_x)
+        if abs(math.sin(pitch)) > abs(math.cos(pitch)):
+            flip = math.sin(pitch) < 0
+        else:
+            flip = self.is_upside_down()
+        if flip:
             azimuth = -azimuth
         self.rotation_y += azimuth
         self.rotation_x += elevation

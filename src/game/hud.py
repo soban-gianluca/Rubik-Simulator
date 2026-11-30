@@ -13,18 +13,13 @@ class HudMixin:
     """In-game 2D overlay: banners, achievement toasts, FPS counter and game stats."""
 
     def show_banner(self, message):
-        """Show a notification banner with fade in/out animation"""
         self.banner_text = message
         self.banner_active = True
         self.banner_start_time = time.time()
         self.banner_alpha = 0.0
 
     def enqueue_achievement_notifications(self, achievement_ids, delay_seconds=0.0):
-        """Queue achievement notifications.
-
-        Notifications are shown one at a time. If `delay_seconds` is provided,
-        each item becomes eligible after that delay from the moment it was queued.
-        """
+        """Queues achievement notifications, shown one at a time. With delay_seconds, each item becomes eligible after that delay from when it was queued."""
         if not achievement_ids:
             return
 
@@ -39,7 +34,6 @@ class HudMixin:
             })
 
     def update_achievement_notifications(self):
-        """Advance queued achievement notifications (delayed + sequential)."""
         now = time.time()
 
         if self._achievement_notification_active:
@@ -60,7 +54,7 @@ class HudMixin:
                 self._achievement_notification_id = None
                 self._achievement_notification_alpha = 0.0
 
-        # Start next notification if none active
+        # start the next notification if none is active
         if (not self._achievement_notification_active) and self._achievement_notifications:
             next_item = self._achievement_notifications[0]
             if now >= float(next_item.get('ready_at', 0.0)):
@@ -70,12 +64,11 @@ class HudMixin:
                 self._achievement_notification_start_time = now
                 self._achievement_notification_alpha = 0.0
 
-                # Play SFX when the banner actually appears
+                # the sound plays when the banner actually appears
                 if hasattr(self, 'sound_manager') and self.sound_manager:
                     self.sound_manager.play('achievement')
 
     def _get_achievement_icon(self, achievement_id, size):
-        """Load & cache an achievement icon Surface scaled to (size, size)."""
         key = (achievement_id, int(size))
         if key in self._achievement_icon_cache:
             return self._achievement_icon_cache[key]
@@ -101,7 +94,6 @@ class HudMixin:
             return None
 
     def _render_achievement_notification_opengl(self):
-        """Achievement toast at the top center"""
         self._achievement_toast_rect = None
         if (not self._achievement_notification_active) or self._achievement_notification_alpha <= 0:
             return
@@ -158,7 +150,6 @@ class HudMixin:
         self.menu.show_achievements(achievement_id)
 
     def update_banner(self):
-        """Update banner animation and visibility"""
         if not self.banner_active:
             return
 
@@ -166,17 +157,13 @@ class HudMixin:
         elapsed = current_time - self.banner_start_time
 
         if elapsed < self.banner_fade_duration:
-            # Fade in
             self.banner_alpha = elapsed / self.banner_fade_duration
         elif elapsed < self.banner_duration - self.banner_fade_duration:
-            # Full visibility
             self.banner_alpha = 1.0
         elif elapsed < self.banner_duration:
-            # Fade out
             fade_out_elapsed = elapsed - (self.banner_duration - self.banner_fade_duration)
             self.banner_alpha = 1.0 - (fade_out_elapsed / self.banner_fade_duration)
         else:
-            # Banner finished
             self.banner_active = False
             self.banner_alpha = 0.0
 
@@ -245,7 +232,6 @@ class HudMixin:
         return ui.px(24)
 
     def _render_fps_counter(self, alpha=1.0):
-        """FPS pill in the top left corner"""
         try:
             fps = self.clock.get_fps()
             fnt = ui.mono_font(ui.SIZE_SMALL, bold=True)
@@ -265,7 +251,6 @@ class HudMixin:
                 print(f"FPS counter rendering error: {e}")
 
     def _render_game_stats(self, alpha=1.0):
-        """Bottom center bar: mode, timer and moves"""
         try:
             current_difficulty = self.menu.get_selected_difficulty()
             game_mode_config = self.menu.get_game_mode_config(current_difficulty)
@@ -355,7 +340,6 @@ class HudMixin:
         return surf
 
     def _render_banner_opengl(self):
-        """Short notification toast at the top center"""
         if not self.banner_active or self.banner_alpha <= 0:
             return
         try:
@@ -373,23 +357,20 @@ class HudMixin:
                 print(f"Banner rendering error: {e}")
     
     def _render_game_info(self):
-        """Render game information (FPS, moves, time)"""
         try:
-            # Import pygame_menu to access the font
             import pygame_menu
             
-            # Create font if not exists - use same font as menu
+            # same font as the menu
             if not hasattr(self, '_info_font'):
                 self._info_font = pygame.font.Font(pygame_menu.font.FONT_FRANCHISE, 35)
             
             info_lines = []
             
-            # Add FPS if enabled
             if self.show_fps:
                 fps = self.clock.get_fps()
                 info_lines.append(f"FPS: {fps:.1f}")
             
-            # Add move counter and timer
+            # move counter and timer
             if self.move_counter > 0:
                 info_lines.append(f"Moves: {self.move_counter}")
                 
@@ -401,22 +382,18 @@ class HudMixin:
                         tps = self.move_counter / elapsed
                         info_lines.append(f"TPS: {tps:.2f}")
             
-            # Render status if solved
             if self.cube_solved:
                 info_lines.append("SOLVED!")
             
-            # Render each line
             y_offset = 10
             for line in info_lines:
                 text_surface = self._info_font.render(line, True, (255, 255, 255))
                 text_width, text_height = text_surface.get_size()
                 
-                # Background
                 bg_surface = pygame.Surface((text_width + 20, text_height + 6), pygame.SRCALPHA)
                 bg_surface.fill((0, 0, 0, 128))
                 bg_surface.blit(text_surface, (10, 3))
                 
-                # Render to screen
                 texture_data = pygame.image.tostring(bg_surface, 'RGBA', True)
                 glRasterPos2f(10, y_offset + text_height + 6)
                 glPixelZoom(1, 1)

@@ -8,36 +8,32 @@ class MouseInteraction:
     
     def __init__(self, renderer):
         self.renderer = renderer
-        self.game = None  # Reference to game instance for checking move availability
+        self.game = None
         self.is_dragging = False
         self.drag_start_pos = None
         self.drag_current_pos = None
         self.detected_face = None
         self.detected_zone = None
-        self.detected_grid_pos = None  # Store the actual grid position (row, col) on the face
+        self.detected_grid_pos = None
         self.move_executed = False
         self.last_move_time = 0
         
-        # Hover detection
         self.hovered_face = None
         self.hovered_zone = None
         
-        # Visual feedback
         self.highlight_intensity = 0.0
         self.show_grid_overlay = True
         
-        # Movement settings
         self.move_sensitivity = 15  # pixels
         self.cube_spacing = 1.0
         
-        # Define the 3x3 dual-mode zones - each zone can do both horizontal and vertical moves
+        # each zone can do horizontal and vertical moves
         self.zone_types = {
             'top_left': 'dual', 'top_center': 'dual', 'top_right': 'dual',
             'middle_left': 'dual', 'middle_center': 'dual', 'middle_right': 'dual',
             'bottom_left': 'dual', 'bottom_center': 'dual', 'bottom_right': 'dual'
         }
         
-        # Unified colors for dual-mode zones (yellow-ish)
         self.zone_colors = {
             'top_left': (1.0, 0.9, 0.3, 0.4), 'top_center': (1.0, 0.9, 0.3, 0.4), 'top_right': (1.0, 0.9, 0.3, 0.4),
             'middle_left': (1.0, 0.9, 0.3, 0.4), 'middle_center': (1.0, 0.9, 0.3, 0.4), 'middle_right': (1.0, 0.9, 0.4),
@@ -61,7 +57,7 @@ class MouseInteraction:
         width = self.renderer.width
         height = self.renderer.height
         fov = getattr(self.renderer, 'fov', 45)  # Default FOV
-        camera_distance = 4.0  # Camera is at z=-4 looking at origin
+        camera_distance = 4.0  # distance from the origin, matching glTranslatef(0, 0, -4) in the renderer
         
         # Get camera rotation from renderer (in degrees)
         rot_x = math.radians(self.renderer.rotation_x)
@@ -69,7 +65,7 @@ class MouseInteraction:
         
         # Convert screen coordinates to normalized device coordinates (-1 to 1)
         ndc_x = (2.0 * mouse_x / width) - 1.0
-        ndc_y = 1.0 - (2.0 * mouse_y / height)  # Flip Y
+        ndc_y = 1.0 - (2.0 * mouse_y / height)  # flip Y: screen Y grows downward
         
         # Calculate ray direction in camera space
         aspect = width / height
@@ -81,7 +77,6 @@ class MouseInteraction:
         ray_cam_y = ndc_y * tan_fov
         ray_cam_z = -1.0
         
-        # Normalize
         ray_cam = np.array([ray_cam_x, ray_cam_y, ray_cam_z])
         ray_cam = ray_cam / np.linalg.norm(ray_cam)
         
@@ -192,7 +187,7 @@ class MouseInteraction:
                 grid_v = max(0, min(n - 1, grid_v))
                 
                 # Convert to row, col (v is vertical, u is horizontal)
-                # Invert v because screen Y increases downward but 3D Y increases upward
+                # v is inverted: screen Y grows downward, 3D Y grows upward
                 grid_row = n - 1 - grid_v
                 grid_col = grid_u
                 
@@ -201,7 +196,6 @@ class MouseInteraction:
         return closest_face, closest_grid[0], closest_grid[1]
     
     def _grid_to_zone(self, row, col):
-        """Convert grid position (row, col) to zone name"""
         if row is None or col is None:
             return None
         
@@ -217,25 +211,20 @@ class MouseInteraction:
         return zone_map[row][col] if n == 3 else f"cell_{row}_{col}"
     
     def _detect_face_from_screen_position(self, mouse_pos):
-        """Detect which face is being clicked using 3D ray casting"""
         face, row, col = self._detect_face_with_raycast(mouse_pos)
         return face
 
     def _detect_zone_on_face(self, mouse_pos, face):
-        """Detect which grid position using 3D ray casting"""
         detected_face, row, col = self._detect_face_with_raycast(mouse_pos)
         
         if detected_face != face or row is None or col is None:
             return None
         
-        # Store grid position for move generation
         self.detected_grid_pos = (row, col)
         
         return self._grid_to_zone(row, col)
 
     def start_drag(self, mouse_pos):
-        """Start drag operation with 3D ray casting face and zone detection"""
-        # Use 3D ray casting to detect face and grid position
         face, row, col = self._detect_face_with_raycast(mouse_pos)
         if not face:
             return
@@ -244,7 +233,6 @@ class MouseInteraction:
         if not zone:
             return
         
-        # Initialize drag
         self.is_dragging = True
         self.drag_start_pos = mouse_pos
         self.drag_current_pos = mouse_pos
@@ -254,7 +242,6 @@ class MouseInteraction:
         self.move_executed = False
 
     def update_drag(self, mouse_pos):
-        """Update drag and detect moves - ENHANCED with dual-mode detection"""
         if not self.is_dragging or self.move_executed:
             return None
         
@@ -321,7 +308,7 @@ class MouseInteraction:
         # Determine if this is a horizontal or vertical drag
         is_horizontal = screen_dir in ['left', 'right']
         
-        # For top/bottom faces, we need to transform the screen direction based on camera Y rotation
+        # top and bottom faces depend on the camera's Y rotation
         if face in ['top', 'bottom']:
             screen_dir, is_horizontal, row, col = self._transform_top_bottom_input(
                 face, screen_dir, is_horizontal, row, col
@@ -332,24 +319,13 @@ class MouseInteraction:
         return self._get_move_for_face(face, row, col, screen_dir, is_horizontal)
     
     def _transform_top_bottom_input(self, face, screen_dir, is_horizontal, row, col):
-        """
-        Transform screen drag direction into world-relative direction for top/bottom faces.
-        
-        The grid row/col are already in world coordinates (from ray casting) - they don't need transformation.
-        We only need to transform the SCREEN drag direction to match the world coordinate frame
-        based on camera Y rotation.
-        
-        For TOP face (u_axis = [1,0,0], v_axis = [0,0,-1]):
-        - Grid col increases with world +X
-        - Grid row increases with world +Z (towards back, since v_axis is [0,0,-1] and we invert)
-        - At rot_y=0: screen right = +X, screen down = -Z (towards front)
-        
-        For BOTTOM face (u_axis = [1,0,0], v_axis = [0,0,1]):
-        - Grid col increases with world +X  
-        - Grid row increases with world -Z (towards front, since v_axis is [0,0,1] and we invert)
-        - At rot_y=0: screen right = +X, screen down = +Z (towards back)
-        
-        The key difference: on bottom face, screen "down" maps to +Z (back), not -Z (front) like on top.
+        """Turns the screen drag direction into a world-relative one for top and bottom faces.
+
+        Grid row and col already come from ray casting in world coordinates, so only the screen direction needs the camera Y rotation applied.
+
+        Top face (u_axis [1,0,0], v_axis [0,0,-1]): col grows with world +X, row grows with world +Z (toward the back). At rot_y=0, screen right is +X and screen down is -Z (toward the front).
+        Bottom face (u_axis [1,0,0], v_axis [0,0,1]): col grows with world +X, row grows with world -Z (toward the front). At rot_y=0, screen right is +X and screen down is +Z (toward the back).
+        So on the bottom face screen down maps to the back, on the top face to the front.
         """
         # Get camera Y rotation and normalize to 0-360
         rot_y = self.renderer.rotation_y % 360
@@ -370,7 +346,6 @@ class MouseInteraction:
         # Only transform the screen direction to world direction
         
         if face == 'top':
-            # TOP FACE transformations
             if quadrant == 0:
                 # No transformation needed - screen coords match expected world coords
                 return screen_dir, is_horizontal, row, col
@@ -402,10 +377,9 @@ class MouseInteraction:
                 return new_dir, new_is_horizontal, row, col
         
         else:  # face == 'bottom'
-            # BOTTOM FACE transformations
             # The bottom face has v_axis = [0,0,1] instead of [0,0,-1]
             # At quadrants 0 and 2, bottom face behaves same as top face
-            # At quadrants 1 and 3, we need to invert both row and column directions
+            # at quadrants 1 and 3, both row and column directions are inverted
             
             if quadrant == 0:
                 # No transformation needed - same as top face
@@ -448,11 +422,7 @@ class MouseInteraction:
         return 1, 1
 
     def _get_move_for_face(self, face, row, col, screen_dir, is_horizontal):
-        """
-        Get the correct move based on which face was clicked, position on the face, and drag direction.
-        This handles all 6 faces of the cube properly. The face rules below are written for the
-        3x3; an inner layer of a bigger cube turns like its nearer outer face, one layer deeper.
-        """
+        """Move for the clicked face, position and drag direction. The face rules are written for the 3x3; an inner layer of a bigger cube turns like its nearer outer face, one layer deeper."""
         if is_horizontal:
             row, depth = self._layer_case(row, self.grid_size)
         else:
@@ -467,7 +437,7 @@ class MouseInteraction:
         return f"{depth}{move}" if move and depth > 1 else move
     
     def _get_front_face_move(self, row, col, screen_dir, is_horizontal):
-        """Get move for front face interaction - this is the reference face"""
+        """Move for the front face, the reference the other faces are derived from."""
         if is_horizontal:
             # Horizontal drag on front face -> move U, E, or D layers
             if row == 0:
@@ -614,7 +584,6 @@ class MouseInteraction:
         self.move_executed = False
 
     def get_debug_info(self):
-        """Get debug info for troubleshooting"""
         return {
             'is_dragging': self.is_dragging,
             'detected_face': self.detected_face,
@@ -628,7 +597,6 @@ class MouseInteraction:
         }
     
     def reset_interaction(self):
-        """Reset everything"""
         self.is_dragging = False
         self.drag_start_pos = None
         self.drag_current_pos = None
@@ -648,14 +616,10 @@ class MouseInteraction:
         self.reset_interaction()
     
     def set_game_reference(self, game):
-        """Set reference to game instance for checking move availability"""
         self.game = game
     
     def render_debug_faces(self):
-        """
-        Render the virtual detection faces as colored transparent planes for debugging.
-        Call this method after rendering the cube but before glPopMatrix.
-        """
+        """Draws the detection faces as transparent colored planes for debugging, after the cube is rendered and before glPopMatrix."""
         h = self.cube_half_size
         
         # Define face colors (RGBA) - distinct colors for each face

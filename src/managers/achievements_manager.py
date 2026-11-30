@@ -16,9 +16,7 @@ def get_achievements_path() -> str:
     return os.path.join(user_dir, "achievements.json")
 
 
-# Achievement definitions with categories, descriptions, and unlock conditions
 ACHIEVEMENTS = {
-    # Beginner achievements
     "first_solve": {
         "name": "The Beginning of an Era",
         "description": "Solve your first cube on Easy difficulty",
@@ -47,7 +45,7 @@ ACHIEVEMENTS = {
         "secret": False
     },
     
-    # Progression achievements (with progress bars)
+    # progression achievements (with progress bars)
     "solve_5": {
         "name": "Getting Started",
         "description": "Solve 5 cubes in any mode",
@@ -121,7 +119,6 @@ ACHIEVEMENTS = {
         "secret": False
     },
     
-    # Speed achievements
     "speed_under_30s": {
         "name": "Lightning Fast",
         "description": "Solve an Easy cube in under 30 seconds",
@@ -192,7 +189,6 @@ ACHIEVEMENTS = {
         "secret": False
     },
     
-    # Challenge mode achievements
     "limited_time_win": {
         "name": "Beat the Clock",
         "description": "Win a Limited Time challenge",
@@ -248,7 +244,6 @@ ACHIEVEMENTS = {
         "secret": False
     },
     
-    # Daily cube achievements
     "daily_first": {
         "name": "Daily Challenger",
         "description": "Complete your first Daily Cube",
@@ -286,7 +281,6 @@ ACHIEVEMENTS = {
         "secret": False
     },
     
-    # Efficiency achievements
     "efficient_easy": {
         "name": "Efficient Beginner",
         "description": "Solve an Easy cube in 10 moves or less",
@@ -318,7 +312,6 @@ ACHIEVEMENTS = {
         "secret": False
     },
     
-    # Mastery achievements
     "all_rounder": {
         "name": "All-Rounder",
         "description": "Win at least once in every game mode",
@@ -457,7 +450,6 @@ ACHIEVEMENTS = {
         "secret": False
     },
 
-    # Secret achievements
     "secret_scrambler": {
         "name": "Chaos Theory",
         "description": "Scramble the cube 10 times",
@@ -665,21 +657,20 @@ class AchievementsManager:
         self.data = self.load_data()
         # Indecisive counts mode switches within one session only: a new launch starts over
         self.data["stats"]["mode_switches_since_solve"] = 0
-        self.newly_unlocked = []  # Track newly unlocked achievements for notifications
+        self.newly_unlocked = []  # used for unlock notifications
     
     def load_data(self) -> dict:
-        """Load achievements data from file"""
         try:
             if os.path.exists(self.achievements_file):
                 with open(self.achievements_file, "r", encoding="utf-8") as f:
                     loaded_data = json.load(f)
                 
-                # Ensure all fields exist for backward compatibility
+                # add fields missing from older save files
                 for key in self.default_data:
                     if key not in loaded_data:
                         loaded_data[key] = copy.deepcopy(self.default_data[key])
                 
-                # Ensure all stats fields exist
+                # stats fields too
                 for stat_key in self.default_data["stats"]:
                     if stat_key not in loaded_data["stats"]:
                         loaded_data["stats"][stat_key] = copy.deepcopy(self.default_data["stats"][stat_key])
@@ -692,7 +683,6 @@ class AchievementsManager:
             return copy.deepcopy(self.default_data)
     
     def save_data(self):
-        """Save achievements data to file"""
         try:
             with open(self.achievements_file, "w", encoding="utf-8") as f:
                 json.dump(self.data, f, indent=4)
@@ -700,7 +690,6 @@ class AchievementsManager:
             print(f"Error saving achievements: {e}")
     
     def is_unlocked(self, achievement_id: str) -> bool:
-        """Check if an achievement is unlocked"""
         return achievement_id in self.data["unlocked"]
     
     def unlock_achievement(self, achievement_id: str) -> bool:
@@ -724,13 +713,13 @@ class AchievementsManager:
         achievement = ACHIEVEMENTS[achievement_id]
         target = achievement.get("target", 1)
         
-        # Calculate current progress based on condition type
+        # progress depends on the condition type
         condition_type = achievement.get("condition_type", "")
         
         if condition_type in STAT_CONDITIONS:
             current = STAT_CONDITIONS[condition_type](self.data["stats"])
         elif condition_type in ["time_under", "moves_under", "solve_event", "match_event"]:
-            # For these, we check if the condition was ever met
+            # for these, the condition counts if it was ever met
             current = 1 if self.is_unlocked(achievement_id) else 0
         else:
             current = self.data["progress"].get(achievement_id, 0)
@@ -786,10 +775,8 @@ class AchievementsManager:
         stats = self.data["stats"]
         ctx = context or {}
         
-        # Update total solves
         stats["total_solves"] = stats.get("total_solves", 0) + 1
         
-        # Update difficulty-specific stats
         if difficulty == "easy":
             stats["easy_solves"] = stats.get("easy_solves", 0) + 1
         elif difficulty == "medium":
@@ -815,13 +802,11 @@ class AchievementsManager:
             stats["hintless_solves"] = stats.get("hintless_solves", 0) + 1
         stats["mode_switches_since_solve"] = 0
         
-        # Update best times
         if "best_times" not in stats:
             stats["best_times"] = {}
         if difficulty not in stats["best_times"] or solve_time < stats["best_times"][difficulty]:
             stats["best_times"][difficulty] = solve_time
         
-        # Update best moves
         if "best_moves" not in stats:
             stats["best_moves"] = {}
         if difficulty not in stats["best_moves"] or moves < stats["best_moves"][difficulty]:
@@ -845,7 +830,6 @@ class AchievementsManager:
 
         self.save_data()
 
-        # Check for newly unlocked achievements
         return newly_unlocked + self.check_and_unlock()
 
     def _add_to_stat(self, key, amount=1):
@@ -936,7 +920,6 @@ class AchievementsManager:
         return self.check_and_unlock()
     
     def get_all_achievements(self) -> dict:
-        """Get all achievements with their status"""
         result = {}
         for achievement_id, achievement in ACHIEVEMENTS.items():
             current, target = self.get_progress(achievement_id)
@@ -951,7 +934,6 @@ class AchievementsManager:
         return result
     
     def get_achievements_by_category(self) -> dict:
-        """Get achievements organized by category"""
         categories = {}
         all_achievements = self.get_all_achievements()
         
@@ -979,7 +961,6 @@ class AchievementsManager:
         return newly
     
     def get_stats(self) -> dict:
-        """Get player statistics"""
         return self.data["stats"].copy()
     
     def sync_with_personal_records(self, personal_best_manager):
@@ -990,13 +971,10 @@ class AchievementsManager:
             print("Invalid personal_best_manager provided")
             return []
         
-        # Get all personal records
         records = personal_best_manager.records
         
-        # Update stats from personal records
         stats = self.data["stats"]
         
-        # Update total solves
         total_solves = 0
         for difficulty in ["easy", "medium", "hard", "limited_time", "limited_moves", "daily_cube"]:
             if difficulty in records:
@@ -1004,13 +982,11 @@ class AchievementsManager:
         
         stats["total_solves"] = max(stats.get("total_solves", 0), total_solves)
         
-        # Update difficulty-specific solves
         for difficulty in ["easy", "medium", "hard"]:
             if difficulty in records:
                 key = f"{difficulty}_solves"
                 stats[key] = max(stats.get(key, 0), records[difficulty].get("total_solves", 0))
         
-        # Update challenge mode stats
         if "limited_time" in records:
             stats["limited_time_wins"] = max(
                 stats.get("limited_time_wins", 0),
@@ -1023,14 +999,12 @@ class AchievementsManager:
                 records["limited_moves"].get("wins", 0)
             )
         
-        # Update daily solves
         if "daily_cube" in records:
             stats["daily_solves"] = max(
                 stats.get("daily_solves", 0),
                 records["daily_cube"].get("total_solves", 0)
             )
         
-        # Update best times
         if "best_times" not in stats:
             stats["best_times"] = {}
         
@@ -1040,7 +1014,6 @@ class AchievementsManager:
                 if difficulty not in stats["best_times"] or best_time < stats["best_times"][difficulty]:
                     stats["best_times"][difficulty] = best_time
         
-        # Update best moves
         if "best_moves" not in stats:
             stats["best_moves"] = {}
         
@@ -1052,7 +1025,6 @@ class AchievementsManager:
         
         self.save_data()
         
-        # Check for newly unlocked achievements
         return self.check_and_unlock()
     
     def reset_achievements(self):

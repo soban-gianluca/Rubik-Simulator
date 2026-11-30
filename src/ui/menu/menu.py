@@ -43,7 +43,6 @@ class Menu(WidgetsMixin, SettingsMixin, NavigationMixin, StatsMixin, ProfileMixi
         self.sound_manager = SoundManager()
         self.sound_manager.load_volumes_from_settings(self.settings_manager)
 
-        # Menu state
         self.active = False
         self.resolution_changed_flag = False
         self.settings_changed = False
@@ -52,7 +51,6 @@ class Menu(WidgetsMixin, SettingsMixin, NavigationMixin, StatsMixin, ProfileMixi
         self.difficulty_ever_selected = False
         self.game_rendered = False
 
-        # Profile form state
         self.user_setup_active = False
         self.user_setup_on_done = None
         self.user_edit_from_main = False
@@ -63,7 +61,6 @@ class Menu(WidgetsMixin, SettingsMixin, NavigationMixin, StatsMixin, ProfileMixi
         # Statistics tab: "personal_records", "global_leaderboard" or "daily_leaderboard"
         self.statistics_tab = "personal_records"
 
-        # Global leaderboard state
         self.leaderboard_data = []
         self.leaderboard_loading = False
         self.leaderboard_error = None
@@ -72,7 +69,6 @@ class Menu(WidgetsMixin, SettingsMixin, NavigationMixin, StatsMixin, ProfileMixi
         self.leaderboard_last_fetch = 0
         self.leaderboard_ui_refresh_pending = False
 
-        # Daily leaderboard state
         self.daily_leaderboard_data = []
         self.daily_leaderboard_loading = False
         self.daily_leaderboard_error = None
@@ -80,7 +76,6 @@ class Menu(WidgetsMixin, SettingsMixin, NavigationMixin, StatsMixin, ProfileMixi
         self.daily_leaderboard_last_fetch = 0
         self.daily_leaderboard_ui_refresh_pending = False
 
-        # Challenge settings
         self.selected_time_limit = 300
         self.time_limit_options = [30, 60, 120, 180, 300, 420, 600, 900, 1200, 1800]
         self.selected_move_limit = 25
@@ -88,7 +83,6 @@ class Menu(WidgetsMixin, SettingsMixin, NavigationMixin, StatsMixin, ProfileMixi
 
         self.game_modes = self._initialize_game_modes()
 
-        # Open/close fade
         self.is_animating = False
         self.animation_start_time = 0
         self.animation_duration = OPEN_DURATION
@@ -100,7 +94,6 @@ class Menu(WidgetsMixin, SettingsMixin, NavigationMixin, StatsMixin, ProfileMixi
         self._snapshot = None
         self._panel_layer = None
 
-        # Settings values
         self.show_fps = self.settings_manager.settings.get("show_fps", False)
         self.hints_enabled = self.settings_manager.get_hints_enabled()
         self.master_volume = self.settings_manager.get_master_volume()
@@ -110,7 +103,6 @@ class Menu(WidgetsMixin, SettingsMixin, NavigationMixin, StatsMixin, ProfileMixi
         self.volume = int(self.settings_manager.settings.get("volume", 50))
         self._load_display_state()
 
-        # Interaction state
         self.pages = {}
         self._sliders = []
         self._drag_slider = None  # (slider, pointer offset from the handle) while a handle is dragged
@@ -130,7 +122,6 @@ class Menu(WidgetsMixin, SettingsMixin, NavigationMixin, StatsMixin, ProfileMixi
         self._create_menus()
         self.current_menu = self.main_menu
 
-    # ================================================================ setup
     @staticmethod
     def _patch_pygame_menu_scrollbar_render() -> None:
         """Clamp the scrollbar thumb to its track (pygame-menu can let it drift off)."""
@@ -278,7 +269,6 @@ class Menu(WidgetsMixin, SettingsMixin, NavigationMixin, StatsMixin, ProfileMixi
     def get_selected_difficulty(self):
         return self.selected_difficulty
 
-    # ================================================================ open / close
     def update(self):
         if self.active and self.current_menu and self.current_menu.is_enabled():
             if self._skip_pygame_menu_update_once:
@@ -388,7 +378,6 @@ class Menu(WidgetsMixin, SettingsMixin, NavigationMixin, StatsMixin, ProfileMixi
     def force_background_recapture(self):
         """Kept for compatibility: the menu draws over the live scene now."""
 
-    # ================================================================ input
     def _is_selectable(self, widget):
         sel = getattr(widget, "is_selectable", False)
         sel = sel() if callable(sel) else sel
@@ -584,7 +573,6 @@ class Menu(WidgetsMixin, SettingsMixin, NavigationMixin, StatsMixin, ProfileMixi
             hand = widget is not None and not getattr(widget, "readonly", False)
         pygame.mouse.set_cursor(pygame.SYSTEM_CURSOR_HAND if hand else pygame.SYSTEM_CURSOR_ARROW)
 
-    # ================================================================ page builders
     def _create_menus(self):
         """Create or recreate every page for the current window size"""
         screen = pygame.display.get_surface()

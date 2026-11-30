@@ -10,14 +10,14 @@ from src.ui import ui_style as ui
 
 """ Puts the application in the taskbar with a custom icon on Windows."""
 import ctypes
-myappid = 'mycompany.myproduct.subproduct.version' # arbitrary string
+myappid = 'mycompany.myproduct.subproduct.version'
 ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(myappid)
 
 
 class LoadingAnimation:
     def __init__(self, mode="windowed", display_index=0, size=(1280, 720), hdr=False,
                  paper_white=hdr_output.PAPER_WHITE_DEFAULT):
-        # Set caption and icon before the window appears
+        # caption and icon are set before the window appears
         pygame.display.set_caption("Rubik's Cube Simulator")
         try:
             pygame.display.set_icon(pygame.image.load(resource_path("utils/rubiksCube_Icon.ico")))
@@ -36,7 +36,6 @@ class LoadingAnimation:
 
         self.clock = pygame.time.Clock()
 
-        # Loading state
         self.loading_complete = False
         self.min_display_time = 3.2
         self.start_time = time.time()
@@ -44,7 +43,7 @@ class LoadingAnimation:
         self.shown_progress = 0.0    # eased value used for drawing
         self.current_step = 0
 
-        # Loading steps with descriptions
+        # loading steps with descriptions
         self.loading_steps = [
             "Initializing OpenGL",
             "Loading cube model",
@@ -78,7 +77,7 @@ class LoadingAnimation:
         elapsed = time.time() - self.start_time
         can_exit = self.loading_complete and elapsed >= self.min_display_time
 
-        # Ease the drawn progress toward the real progress
+        # the drawn progress eases toward the real progress
         self.shown_progress += (self.loading_progress - self.shown_progress) * 0.12
 
         for event in pygame.event.get():
@@ -117,12 +116,11 @@ class LoadingAnimation:
         if logo:
             layer.blit(logo, logo.get_rect(midtop=(w // 2, logo_y)))
 
-        # Progress bar
         bar_w = ui.px(360)
         bar = pygame.Rect(w // 2 - bar_w // 2, logo_y + logo_h + ui.px(32), bar_w, bar_h)
         ui.progress_bar(layer, bar, self.shown_progress)
 
-        # Current step and percentage
+        # current step and percentage
         step = self.loading_steps[min(self.current_step, len(self.loading_steps) - 1)]
         ui.draw_text(layer, step, small, ui.MUTED, (bar.left, bar.bottom + ui.px(14)), "topleft")
         ui.draw_text(layer, f"{int(self.shown_progress * 100 + 0.5)}%", ui.mono_font(ui.SIZE_SMALL),

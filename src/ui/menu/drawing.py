@@ -9,7 +9,6 @@ from src.ui.menu.common import PAGE_DURATION, ITEM_DELAY, ITEM_STAGGER, ITEM_DUR
 class DrawingMixin:
     """Page transitions and drawing of the menu layers."""
 
-    # ================================================================ animation
     def _depth(self, menu):
         """How deep a page is: going deeper slides in from the right, going back from the left."""
         if menu is self.main_menu:
@@ -75,7 +74,6 @@ class DrawingMixin:
             (screen, alpha * incoming, (base[0] + in_off[0], base[1] + in_off[1]), True),
         ]
 
-    # ================================================================ drawing
     def draw(self, screen):
         """Draw the current page without animation offsets (see layers())."""
         if self.get_current_alpha() <= 0.0:

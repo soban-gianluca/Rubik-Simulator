@@ -27,7 +27,6 @@ from OpenGL.GL import (
 )
 from OpenGL.GL import shaders
 
-# ---------------------------------------------------------------- anti-aliasing
 # id -> (label, MSAA samples, supersampling scale, FXAA pass)
 AA_MODES = {
     "off": ("Off", 0, 1, False),
@@ -130,7 +129,6 @@ class SceneTarget:
         self.program = None
         self.active = False
 
-    # ---------------------------------------------------------------- setup
     def set_mode(self, mode):
         if mode not in AA_MODES:
             mode = DEFAULT_AA
@@ -192,7 +190,6 @@ class SceneTarget:
         self.size = (w, h)
         self.scene_size = (sw, sh)
 
-    # ---------------------------------------------------------------- per frame
     def begin(self, w, h):
         """Bind the scene buffer (rebuilt when the window size changed)."""
         self.active = False
@@ -268,7 +265,6 @@ class SceneTarget:
             self.program = None
 
 
-# ---------------------------------------------------------------- vertical sync
 # id -> (label, swap interval). Adaptive syncs when the game keeps up with the
 # monitor and tears instead of stuttering when it falls behind.
 VSYNC_MODES = {

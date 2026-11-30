@@ -65,7 +65,6 @@ class Dialog:
         if callback:
             callback()
 
-    # ------------------------------------------------------------ input
     def handle_event(self, event):
         if not self.active:
             return False
@@ -101,7 +100,6 @@ class Dialog:
         hand = self._button_at(pos) is not None
         pygame.mouse.set_cursor(pygame.SYSTEM_CURSOR_HAND if hand else pygame.SYSTEM_CURSOR_ARROW)
 
-    # ------------------------------------------------------------ drawing
     def render_to_surface(self, surface):
         if not self.active:
             return

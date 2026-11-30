@@ -25,7 +25,6 @@ _PATTERN_SCALE = 1.28             # cell units to the shader's plate units
 _cache = {}
 
 
-# ---------------------------------------------------------------- shader helpers (numpy)
 def _fract(x):
     return x - np.floor(x)
 
@@ -717,7 +716,6 @@ def _pattern(pid, px, py, base, ids, seed, accent, aa):
     return diff, emis
 
 
-# ---------------------------------------------------------------- rasterizer
 _CUBIE_HALF = 0.475    # cubie face half size in cell units (the rest is the seam between cubies)
 _CUBIE_RADIUS = 0.2    # rounded cubie corners, in cell units
 _BEVEL = 0.12          # width of the darker rounded bevel along each cubie's edge, in cell units

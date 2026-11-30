@@ -21,7 +21,7 @@ def load_settings() -> dict:
         with open(user_settings, "r", encoding="utf-8") as f:
             return json.load(f)
 
-    # fallback: load bundled default settings
+    # fallback: bundled default settings
     default_path = resource_path("src/settings.json")
     with open(default_path, "r", encoding="utf-8") as f:
         return json.load(f)
@@ -35,7 +35,7 @@ def save_settings(data: dict) -> None:
 
 class SettingsManager:
     def __init__(self, settings_file=None):
-        # default settings - keep for backward compatibility methods
+        # defaults used by the older accessor methods
         self.default_settings = {
             "resolution": {
                 "width": 1280,
@@ -74,36 +74,34 @@ class SettingsManager:
                 "easy": "utils/skyboxes/skybox_easy.jpg",
                 "medium": "utils/skyboxes/skybox_medium.jpg",
                 "hard": "utils/skyboxes/skybox_hard.jpg",
-                "limited_time": "utils/skyboxes/skybox_hard.jpg",  # Use hard skybox for challenge
-                "limited_moves": "utils/skyboxes/skybox_medium.jpg"  # Use medium skybox for challenge
+                "limited_time": "utils/skyboxes/skybox_hard.jpg",  # limited time uses the hard skybox
+                "limited_moves": "utils/skyboxes/skybox_medium.jpg"  # limited moves uses the medium skybox
             }
         }
 
         # True when no user settings file exists yet (first launch)
         self.is_new_user = not os.path.exists(get_user_settings_path())
 
-        # Load settings using new logic
         self.load_settings()
 
     def load_settings(self):
-        """Load settings using the new read logic."""
         try:
             self.settings = load_settings()
             
-            # Ensure audio settings exist for backward compatibility
+            # older files may lack audio settings
             if "audio" not in self.settings:
                 self.settings["audio"] = self.default_settings["audio"].copy()
-                # Migrate old volume setting if it exists
+                # migrate the old single volume setting
                 if "volume" in self.settings:
                     self.settings["audio"]["master_volume"] = self.settings["volume"]
                 self.save_settings()
                 
-            # Ensure difficulty_skyboxes exist for backward compatibility
+            # older files may lack difficulty_skyboxes
             if "difficulty_skyboxes" not in self.settings:
                 self.settings["difficulty_skyboxes"] = self.default_settings["difficulty_skyboxes"].copy()
                 self.save_settings()
             
-            # Ensure hints_enabled exists for backward compatibility
+            # older files may lack hints_enabled
             if "hints_enabled" not in self.settings:
                 self.settings["hints_enabled"] = self.default_settings["hints_enabled"]
                 self.save_settings()
@@ -119,20 +117,18 @@ class SettingsManager:
             self.settings = self.default_settings.copy()
 
     def save_settings(self):
-        """Save current settings using the new write logic."""
         try:
             save_settings(self.settings)
         except Exception as e:
             print(f"Error saving settings: {e}")
     
     def get_skybox_by_difficulty(self, difficulty):
-        """Get the skybox path for a specific difficulty level"""
         difficulty_skyboxes = self.settings.get("difficulty_skyboxes", self.default_settings["difficulty_skyboxes"])
-        return difficulty_skyboxes.get(difficulty, difficulty_skyboxes["medium"])  # Default to medium if difficulty not found
+        return difficulty_skyboxes.get(difficulty, difficulty_skyboxes["medium"])  # medium if the difficulty is unknown
     
     def get_current_skybox_path(self):
-        """Get the file path of the currently selected skybox texture - deprecated, use get_skybox_by_difficulty instead"""
-        # For backward compatibility, return the medium difficulty skybox
+        """Deprecated, use get_skybox_by_difficulty."""
+        # medium skybox, for backward compatibility
         return self.get_skybox_by_difficulty("medium")
     
     def get_audio_volume(self, volume_type):
@@ -163,10 +159,8 @@ class SettingsManager:
         return self.get_audio_volume("menu_volume")
     
     def get_hints_enabled(self):
-        """Get hints enabled setting"""
         return self.settings.get("hints_enabled", True)
     
     def set_hints_enabled(self, enabled):
-        """Set hints enabled setting"""
         self.settings["hints_enabled"] = enabled
         self.save_settings()

@@ -2,9 +2,7 @@ import sys
 import os
 
 def resource_path(relative_path: str) -> str:
-    """
-    Get the absolute path to a resource, works for dev and PyInstaller bundle.
-    """
+    """Absolute path to a resource, for development and PyInstaller bundles."""
     try:
         base_path = sys._MEIPASS  # PyInstaller temp folder
     except AttributeError:

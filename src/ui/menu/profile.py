@@ -8,7 +8,6 @@ from src.ui.menu.common import _batched, _first_arg
 class ProfileMixin:
     """Player profile: first-run setup and editing the username and region."""
 
-    # ================================================================ profile
     def _open_user_edit(self, from_main=False):
         """Cancel and Save return to the page it was opened from: the main menu or Statistics."""
         self.sound_manager.play("menu_select")
@@ -126,7 +125,6 @@ class ProfileMixin:
         self.user_setup_active = False
         self._back_to_main()
 
-    # ---------------------------------------------------------------- profile forms
     @_batched(_first_arg)
     def _profile_form(self, menu, title, intro, input_id, onchange, primary, secondary):
         menu.clear()

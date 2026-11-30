@@ -14,7 +14,6 @@ from src.ui.menu.common import GAME_MODE_OPTIONS, GAME_MODE_DISPLAY, REGION_OPTI
 class StatsMixin:
     """Statistics: personal records, global and daily leaderboards, achievements."""
 
-    # ================================================================ leaderboards
     def _switch_tab(self, tab):
         self.sound_manager.play("menu_select")
         self.statistics_tab = tab
@@ -116,7 +115,6 @@ class StatsMixin:
         self.sound_manager.play("menu_select")
         self._fetch_daily_leaderboard_data(force_refresh=True)
 
-    # ---------------------------------------------------------------- statistics
     @_batched(lambda self, *args: self.personal_best_menu)
     def _create_personal_best_content(self, select_id=None, keep_selection=False):
         menu = self.personal_best_menu
@@ -126,7 +124,6 @@ class StatsMixin:
         menu.clear()
         width = self.pages[menu]["width"]
 
-        # Profile strip
         self._spacer(menu, 20)
         username = self.user_manager.get_username() or "Guest"
         region = self.user_manager.get_region() or ""
@@ -145,7 +142,6 @@ class StatsMixin:
         frame.pack(edit_btn, align=ALIGN_RIGHT, vertical_position=POSITION_CENTER)
         self._spacer(menu, 28)
 
-        # Tabs
         tabs = [("personal_records", "Personal records"), ("global_leaderboard", "Global leaderboard"),
                 ("daily_leaderboard", "Daily leaderboard")]
         tab_gap = ui.px(8)
@@ -451,7 +447,6 @@ class StatsMixin:
             self._spacer(menu, 12)
             self._text(menu, f"Top 20 of {len(self.daily_leaderboard_data)} players", ui.body_font(ui.SIZE_SMALL), ui.MUTED)
 
-    # ---------------------------------------------------------------- achievements
     def _achievement_icon(self, path, size, unlocked):
         key = (path, size, unlocked)
         if key in self._ach_icon_cache:
@@ -543,7 +538,6 @@ class StatsMixin:
         self._ach_seen = (self.achievements_manager, unlocked)  # this page is current (see _refresh_achievement_views)
         self._ach_cards = {}  # achievement id: (widget of its section, card rect inside it)
 
-        # Summary
         self._spacer(menu, 20)
         big = ui.display_font(ui.SIZE_H2)
         summary = pygame.Surface((width, big.get_height() + ui.px(22)), pygame.SRCALPHA)

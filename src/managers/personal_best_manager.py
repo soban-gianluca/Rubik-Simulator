@@ -79,19 +79,16 @@ class PersonalBestManager:
         }
         self.records = self.load_records()
         
-        # Supabase sync settings
         self._supabase_manager = None
         self._user_manager = None
         self._sync_enabled = True
     
     def set_supabase_manager(self, supabase_manager):
-        """Set the Supabase manager for cloud sync."""
         self._supabase_manager = supabase_manager
     
     def set_user_manager(self, user_manager):
-        """Set the user manager for getting user info."""
         self._user_manager = user_manager
-        # Initialize Supabase user hash if we have user data
+        # initialize the Supabase user hash when user data exists
         if user_manager and self._supabase_manager:
             if user_manager.is_setup_completed():
                 self._supabase_manager.set_user_hash(
@@ -100,7 +97,6 @@ class PersonalBestManager:
                 )
     
     def _sync_to_cloud(self, difficulty: str, solve_time: float = None, moves: int = None, tps: float = None):
-        """Sync a single record to the cloud in a background thread."""
         if not self._sync_enabled or not self._supabase_manager or not self._user_manager:
             return
         
@@ -110,12 +106,11 @@ class PersonalBestManager:
         if not self._user_manager.is_setup_completed():
             return
         
-        # Get user info
         username = self._user_manager.get_username()
         region = self._user_manager.get_region()
         record = self.records.get(difficulty, {})
         
-        # Sync in background thread to not block the game
+        # sync in the background so the game is not blocked
         def sync_task():
             try:
                 # Daily cube uses separate leaderboard table
@@ -146,7 +141,6 @@ class PersonalBestManager:
         thread.start()
     
     def sync_all_to_cloud(self):
-        """Sync all records to the cloud."""
         if not self._sync_enabled or not self._supabase_manager or not self._user_manager:
             return False
         
@@ -170,18 +164,17 @@ class PersonalBestManager:
         return True
     
     def load_records(self) -> dict:
-        """Load personal best records from file"""
         try:
             if os.path.exists(self.records_file):
                 with open(self.records_file, "r", encoding="utf-8") as f:
                     loaded_records = json.load(f)
                 
-                # Ensure all difficulties exist with proper structure
+                # every difficulty exists with the full structure
                 for difficulty in self.default_records:
                     if difficulty not in loaded_records:
                         loaded_records[difficulty] = self.default_records[difficulty].copy()
                     else:
-                        # Ensure all fields exist for backward compatibility
+                        # add fields missing from older files
                         for field in self.default_records[difficulty]:
                             if field not in loaded_records[difficulty]:
                                 loaded_records[difficulty][field] = self.default_records[difficulty][field]
@@ -194,7 +187,6 @@ class PersonalBestManager:
             return self.default_records.copy()
     
     def save_records(self):
-        """Save personal best records to file"""
         try:
             with open(self.records_file, "w", encoding="utf-8") as f:
                 json.dump(self.records, f, indent=4)
@@ -202,29 +194,26 @@ class PersonalBestManager:
             print(f"Error saving personal best records: {e}")
     
     def update_record(self, difficulty: str, solve_time: float, moves: int, tps: float = None):
-        """Update personal best records for a difficulty"""
         if difficulty not in self.records:
             self.records[difficulty] = self.default_records["easy"].copy()
         
         record = self.records[difficulty]
         
-        # Calculate TPS if not provided
+        # TPS if not provided
         if tps is None and solve_time > 0:
             tps = moves / solve_time
         
-        # Update best time
         if record["best_time"] is None or solve_time < record["best_time"]:
             record["best_time"] = solve_time
         
-        # Update best moves (fewest moves)
+        # fewest moves is best
         if record["best_moves"] is None or moves < record["best_moves"]:
             record["best_moves"] = moves
         
-        # Update best TPS
         if record["best_tps"] is None or (tps and tps > record["best_tps"]):
             record["best_tps"] = tps
         
-        # Update total solves and averages
+        # total solves and averages
         record["total_solves"] += 1
         
         # For limited_time and limited_moves, also record as a win
@@ -233,11 +222,10 @@ class PersonalBestManager:
                 record["wins"] = 0
             record["wins"] += 1
         
-        # Calculate running averages
         if record["average_time"] is None:
             record["average_time"] = solve_time
         else:
-            # Simple running average (could be improved with weighted average)
+            # plain running average
             record["average_time"] = (record["average_time"] * (record["total_solves"] - 1) + solve_time) / record["total_solves"]
         
         if record["average_moves"] is None:
@@ -245,13 +233,11 @@ class PersonalBestManager:
         else:
             record["average_moves"] = (record["average_moves"] * (record["total_solves"] - 1) + moves) / record["total_solves"]
         
-        # Update last solve date
         record["last_solve_date"] = datetime.now().isoformat()
         
-        # Save to file
         self.save_records()
         
-        # Sync to cloud (pass solve_time, moves, tps for daily_cube mode)
+        # daily_cube also passes solve_time, moves and tps
         self._sync_to_cloud(difficulty, solve_time=solve_time, moves=moves, tps=tps)
         
         return {
@@ -267,41 +253,33 @@ class PersonalBestManager:
         
         record = self.records[difficulty]
         
-        # Only record losses for challenge modes
+        # losses are recorded for challenge modes only
         if difficulty in ["limited_time", "limited_moves"]:
             if "losses" not in record:
                 record["losses"] = 0
             record["losses"] += 1
             
-            # Update last attempt date
             record["last_solve_date"] = datetime.now().isoformat()
             
-            # Save to file
             self.save_records()
             
-            # Sync to cloud
             self._sync_to_cloud(difficulty)
     
     def get_records(self, difficulty: str = None) -> dict:
-        """Get personal best records for a specific difficulty or all difficulties"""
         if difficulty:
             return self.records.get(difficulty, self.default_records["easy"].copy())
         return self.records
     
     def get_best_time(self, difficulty: str) -> float:
-        """Get the best time for a difficulty"""
         return self.records.get(difficulty, {}).get("best_time")
     
     def get_best_moves(self, difficulty: str) -> int:
-        """Get the best moves for a difficulty"""
         return self.records.get(difficulty, {}).get("best_moves")
     
     def get_best_tps(self, difficulty: str) -> float:
-        """Get the best TPS for a difficulty"""
         return self.records.get(difficulty, {}).get("best_tps")
     
     def get_total_solves(self, difficulty: str = None) -> int:
-        """Get total solves for a difficulty or all difficulties"""
         if difficulty:
             return self.records.get(difficulty, {}).get("total_solves", 0)
         
@@ -311,15 +289,12 @@ class PersonalBestManager:
         return total
     
     def get_wins(self, difficulty: str) -> int:
-        """Get total wins for a difficulty"""
         return self.records.get(difficulty, {}).get("wins", 0)
     
     def get_losses(self, difficulty: str) -> int:
-        """Get total losses for a difficulty"""
         return self.records.get(difficulty, {}).get("losses", 0)
     
     def get_win_rate(self, difficulty: str) -> float:
-        """Get win rate percentage for a difficulty"""
         wins = self.get_wins(difficulty)
         losses = self.get_losses(difficulty)
         total_games = wins + losses
@@ -330,7 +305,6 @@ class PersonalBestManager:
         return (wins / total_games) * 100
     
     def has_records(self, difficulty: str = None) -> bool:
-        """Check if there are any records for a difficulty or any difficulty"""
         if difficulty:
             record = self.records.get(difficulty, {})
             return record.get("total_solves", 0) > 0
@@ -341,7 +315,6 @@ class PersonalBestManager:
         return False
     
     def format_time(self, time_seconds: float) -> str:
-        """Format time in seconds to a readable string"""
         if time_seconds is None:
             return "N/A"
         
@@ -353,7 +326,6 @@ class PersonalBestManager:
             return f"{minutes}:{seconds:05.2f}"
     
     def format_date(self, iso_date: str) -> str:
-        """Format ISO date to a readable string"""
         if not iso_date:
             return "Never"
         
@@ -364,7 +336,6 @@ class PersonalBestManager:
             return "Unknown"
     
     def reset_records(self, difficulty: str = None):
-        """Reset records for a specific difficulty or all difficulties"""
         if difficulty:
             if difficulty in self.records:
                 self.records[difficulty] = self.default_records["easy"].copy()

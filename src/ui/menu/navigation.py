@@ -10,7 +10,6 @@ from src.ui.menu.common import _batched, _first_arg
 class NavigationMixin:
     """Page navigation, starting games, challenge limits and the mode and limit pages."""
 
-    # ================================================================ navigation actions
     def _in_game(self):
         return bool(self.game and getattr(self.game, "difficulty_change_count", 0) >= 1)
 
@@ -202,7 +201,6 @@ class NavigationMixin:
         if not (self.is_animating and not self.is_opening):
             self.toggle()
 
-    # ================================================================ challenge limits
     def _format_time_display(self, seconds):
         if seconds < 60:
             return f"{seconds} sec"

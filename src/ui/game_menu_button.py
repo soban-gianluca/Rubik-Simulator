@@ -7,11 +7,10 @@ class GameMenuButton:
 
     def __init__(self, width, height):
         self.is_hovering_menu = False
-        self.game_callback = None  # Will be set from game instance
+        self.game_callback = None  # set from the game instance
         self.update_dimensions(width, height)
 
     def _recalculate_dimensions(self, width, height):
-        """Recalculate button size and position based on screen size"""
         self.width = width
         self.height = height
         self.button_size = ui.px(56)
@@ -53,7 +52,6 @@ class GameMenuButton:
         return was_hovering_menu != self.is_hovering_menu
 
     def handle_click(self, mouse_pos):
-        """Handle mouse clicks on the menu button"""
         if self.menu_button_rect.collidepoint(mouse_pos):
             if self.game_callback:
                 self.game_callback('toggle_menu')
@@ -61,17 +59,14 @@ class GameMenuButton:
         return False
 
     def draw(self, surface):
-        """Draw the menu button"""
         if self.is_hovering_menu:
             surface.blit(self.menu_button_surface_hover, self.menu_button_rect.topleft)
         else:
             surface.blit(self.menu_button_surface, self.menu_button_rect.topleft)
 
     def update_dimensions(self, width, height):
-        """Update dimensions when screen size changes"""
         self._recalculate_dimensions(width, height)
         self._create_button_surfaces()
 
     def set_game_callback(self, callback):
-        """Set the callback function for game actions"""
         self.game_callback = callback

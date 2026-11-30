@@ -19,13 +19,12 @@ class ResultsWindow:
         self.width = screen_width
         self.height = screen_height
 
-        # Set from the game instance
+        # set from the game instance
         self.sound_manager = None
         self.personal_best_manager = None
         self.achievements_manager = None
         self.game_callback = None
 
-        # Window state
         self.active = False
         self.results_data = {}
         self.opened_at = 0.0
@@ -37,12 +36,11 @@ class ResultsWindow:
         self.focused = 0
         self.keyboard_focus = False
 
-        # Confetti made of cube facelets
+        # confetti made of cube facelets
         self.particles = []
         self.celebration_active = False
         self.celebration_start_time = 0
 
-    # ------------------------------------------------------------ showing
     def show_results(self, moves, solve_time, tps=None, difficulty=None, context=None, title=None, subtitle=None):
         """Display the results for a solved cube and start the celebration.
         context: facts about the game for achievements (see AchievementsManager.record_solve).
@@ -148,7 +146,6 @@ class ResultsWindow:
             return "COMPLETED!"
         return "COMPLETED!"
 
-    # ------------------------------------------------------------ actions
     def _activate(self, action):
         self.close_results()
         if self.game_callback:
@@ -161,7 +158,6 @@ class ResultsWindow:
         self._activate('main_menu')
 
     def close_results(self):
-        """Close the results window immediately"""
         self.active = False
         self.celebration_active = False
         self.particles = []
@@ -173,7 +169,6 @@ class ResultsWindow:
         else:
             self.active = True
 
-    # ------------------------------------------------------------ input
     def handle_events(self, events):
         if not self.active:
             return
@@ -212,7 +207,6 @@ class ResultsWindow:
         cursor = pygame.SYSTEM_CURSOR_HAND if self._button_at(mouse_pos) else pygame.SYSTEM_CURSOR_ARROW
         pygame.mouse.set_cursor(cursor)
 
-    # ------------------------------------------------------------ effects
     def _start_celebration(self):
         self.celebration_active = True
         self.celebration_start_time = time.time()
@@ -258,7 +252,6 @@ class ResultsWindow:
             rotated = pygame.transform.rotate(piece, p['rotation'])
             surface.blit(rotated, rotated.get_rect(center=(int(p['x']), int(p['y']))))
 
-    # ------------------------------------------------------------ drawing
     def get_current_alpha(self):
         return 1.0 if self.active else 0.0
 
@@ -294,7 +287,6 @@ class ResultsWindow:
         f_value = ui.mono_font(ui.SIZE_H2, bold=True)
         f_note = ui.body_font(ui.SIZE_SMALL, bold=True)
 
-        # Content
         difficulty = data.get('difficulty') or ""
         mode_name = ui.MODE_NAMES.get(difficulty, difficulty.replace("_", " ").title())
         size = data.get('cube_size', 3)
@@ -322,7 +314,6 @@ class ResultsWindow:
                  ("Moves", str(data.get('moves', 0))),
                  ("TPS", f"{data.get('tps', 0):.2f}")]
 
-        # Measure
         title_h = f_title.get_height()
         stat_h = f_label.get_height() + ui.px(6) + f_value.get_height() + ui.px(36)
         note_h = (f_note.get_height() + ui.px(4)) if any(notes) else 0  # "New best" line inside the stats box
@@ -363,7 +354,6 @@ class ResultsWindow:
                 pygame.draw.line(layer, ui.LINE, (lx, y + ui.px(16)), (lx, y + stat_h - ui.px(16)), max(1, ui.px(1.5)))
         y += stat_h + ui.px(24)
 
-        # Buttons
         gap = ui.px(16)
         bw = (inner_w - gap) // 2
         self.button_rects = {}
@@ -457,7 +447,6 @@ class ResultsWindow:
         layer.set_alpha(int(255 * ease))
         surface.blit(layer, (0, 0))
 
-    # ------------------------------------------------------------ wiring
     def set_game_callback(self, callback):
         self.game_callback = callback
 

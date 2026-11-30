@@ -97,7 +97,6 @@ class CustomizationMixin:
         manager = self.achievements_manager
         unlocked, total = cube_skins.unlocked_count(manager)
 
-        # Summary
         self._spacer(menu, 20)
         big = ui.display_font(ui.SIZE_H2)
         summary = pygame.Surface((width, big.get_height() + ui.px(22)), pygame.SRCALPHA)

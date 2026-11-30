@@ -85,7 +85,6 @@ def clean_lobby_name(text):
     return text if any(ch.isalnum() for ch in text) else ""
 
 
-# ---------------------------------------------------------------- checks of incoming data
 # Anyone in the channel can send anything: every field is checked before it is used, and a
 # message with a field that does not check out is ignored.
 def _number(value, low, high, default=None):
@@ -316,7 +315,6 @@ class MultiplayerManager:
         self._poor_since = None
         self._poor_warned = False
 
-    # ------------------------------------------------------------ identity
     @property
     def user_id(self):
         return self.user_manager.get_user_id()
@@ -350,7 +348,6 @@ class MultiplayerManager:
     def connected_count(self):
         return sum(1 for p in self.players.values() if p["connected"])
 
-    # ------------------------------------------------------------ lobby lifecycle
     def host(self, name="", public=False):
         self.browser.close()
         self._open(self._new_code())
@@ -393,7 +390,6 @@ class MultiplayerManager:
     def _new_code(self):
         return "".join(random.choice(CODE_ALPHABET) for _ in range(CODE_LENGTH))
 
-    # ------------------------------------------------------------ host actions
     def set_mode(self, mode, time_limit=None, move_limit=None):
         if not self.is_host() or self.in_match() or mode not in MODES:
             return
@@ -439,7 +435,6 @@ class MultiplayerManager:
         if self.is_host() and self.in_match():
             self._finish_match("ended_by_host")
 
-    # ------------------------------------------------------------ chat
     def chat_wait(self):
         """Seconds until the local player may send again (0: now)."""
         times = self._recent_chat(self.user_id, CHAT_WINDOW)
@@ -463,7 +458,6 @@ class MultiplayerManager:
         self.chat.append({"id": pid, "name": name, "text": text, "at": time.time()})
         del self.chat[:-CHAT_HISTORY]
 
-    # ------------------------------------------------------------ local progress
     def report_progress(self, moves, elapsed, status, seq):
         """The local player's stats during a match; status is solving, solved or failed.
         ``seq`` is every move made since the scramble: with it a player who leaves and comes
@@ -495,7 +489,6 @@ class MultiplayerManager:
         self._last_sent = time.time()
         self._last_sent_stats = (me["moves"], me["status"], len(me["seq"]))
 
-    # ------------------------------------------------------------ polling
     def poll(self):
         """Process network events and timers. Returns the UI events since the last call."""
         if self.client:
@@ -604,7 +597,6 @@ class MultiplayerManager:
                 return pid
         return None
 
-    # ------------------------------------------------------------ incoming
     def _handle(self, kind, data):
         if kind == "status":
             self._on_status(data)
@@ -884,7 +876,6 @@ class MultiplayerManager:
         self._last_sent_stats = None
         self._events.append(("resume_match", data))
 
-    # ------------------------------------------------------------ matches
     def _begin_match(self, match):
         self.match = match
         self._match_started_at = time.time()
@@ -935,7 +926,6 @@ class MultiplayerManager:
         return [{"id": p["id"], "name": p["name"], "moves": p["moves"], "time": p["time"], "status": p["status"]}
                 for p in sorted(self.players.values(), key=key)]
 
-    # ------------------------------------------------------------ helpers
     def _player(self, pid, name):
         return {"id": pid, "name": name, "connected": True, "dropped_at": 0.0, "ping": None,
                 "moves": 0, "time": 0.0, "status": "waiting", "seq": []}

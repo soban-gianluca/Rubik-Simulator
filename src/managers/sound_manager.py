@@ -14,13 +14,11 @@ MUSIC_FADE_MS = 3000  # fade in at the start of every track, fade out before its
 
 
 class SoundManager:
-    """Manages sound effects for the game"""
     
     def __init__(self):
-        """Initialize sound manager and load sound effects"""
         self.sounds = {}
         self.is_enabled = True
-        self.last_play_time = {}  # Track last play time for each sound
+        self.last_play_time = {}  # last play time of each sound
         self.min_interval = 0.1
         
         # Volume settings (0.0 to 1.0)
@@ -29,19 +27,17 @@ class SoundManager:
         self.effects_volume = 1.0
         self.menu_volume = 1.0
         
-        # Music ducking settings
         self.original_music_volume = None
         self.is_music_ducked = False
-        self.duck_volume_ratio = 0.3  # Reduce music to 30% when ducking
-        self.duck_fade_duration = 200  # 200ms fade time
+        self.duck_volume_ratio = 0.3  # reduce music to 30% when ducking
+        self.duck_fade_duration = 200  # milliseconds
         
-        # Music fade-in settings
         self.is_fading_in = False
         self.fade_start_time = None
-        self.fade_in_duration = 2.0  # 2 seconds fade-in duration
+        self.fade_in_duration = 2.0  # seconds
         self.fade_target_volume = None
         
-        # Check if pygame mixer is initialized
+        # the mixer may not be initialized
         if not pygame.mixer.get_init():
             try:
                 pygame.mixer.init(44100, -16, 2, 1024)
@@ -50,30 +46,24 @@ class SoundManager:
                 print(f"Error initializing pygame mixer: {e}")
                 self.is_enabled = False
         
-        # Create sound effects directory if it doesn't exist
+        # the sfx folder is created if missing
         sfx_dir = resource_path("utils/sfx")
         if not os.path.exists(sfx_dir):
             print("Error: Sound effects directory does not exist.")
         
-        # Load sound effects
         try:
             self.sounds["menu_open"] = pygame.mixer.Sound(resource_path("utils/sfx/menu/menu_open.mp3"))
             self.sounds["menu_select"] = pygame.mixer.Sound(resource_path("utils/sfx/menu/menu_select.mp3"))
             self.sounds["menu_apply"] = pygame.mixer.Sound(resource_path("utils/sfx/menu/menu_close.mp3"))
             
-            # Load winning sound effect
             self.sounds["winning"] = pygame.mixer.Sound(resource_path("utils/sfx/results_screen/winningSFX.mp3"))
             
-            # Load fail sound effect
             self.sounds["fail"] = pygame.mixer.Sound(resource_path("utils/sfx/results_screen/failSFX.mp3"))
             
-            # Load hint sound effect
             self.sounds["hint"] = pygame.mixer.Sound(resource_path("utils/sfx/in-game/hint.mp3"))
 
-            # Load achievement unlocked sound effect
             self.sounds["achievement"] = pygame.mixer.Sound(resource_path("utils/sfx/in-game/achievement.mp3"))
 
-            # Load cube movement sound effects
             cube_sfx_dir = resource_path("utils/sfx/cube_sfx")
             self.cube_sounds = []
             for name in sorted(os.listdir(cube_sfx_dir)):  # every cube_sfx_*.mp3 in the folder
@@ -92,12 +82,12 @@ class SoundManager:
         if not self.is_enabled or sound_name not in self.sounds:
             return False
             
-        # Check if enough time has passed since last play
+        # ignore requests that come too soon after the last play
         current_time = time.time()
         if sound_name in self.last_play_time:
             time_since_last = current_time - self.last_play_time[sound_name]
             if time_since_last < self.min_interval:
-                return False  # Too soon, don't play
+                return False
         
         try:
             self.sounds[sound_name].play()
@@ -112,13 +102,13 @@ class SoundManager:
         if not self.is_enabled or sound_name not in self.sounds:
             return False
             
-        # Check if enough time has passed since last play (longer interval for sliders)
+        # sliders use a longer interval
         current_time = time.time()
-        slider_interval = 0.5  # 500ms for sliders
+        slider_interval = 0.5  # 500 ms for sliders
         if sound_name in self.last_play_time:
             time_since_last = current_time - self.last_play_time[sound_name]
             if time_since_last < slider_interval:
-                return False  # Too soon, don't play
+                return False
         
         try:
             self.sounds[sound_name].play()
@@ -129,20 +119,18 @@ class SoundManager:
             return False
     
     def play_random_cube_sound(self):
-        """Play a random cube movement sound effect"""
         if not self.is_enabled or not hasattr(self, 'cube_sounds') or not self.cube_sounds:
             return False
             
-        # Check if enough time has passed since last cube sound (shorter interval for cube sounds)
+        # cube sounds use a shorter interval
         current_time = time.time()
-        cube_interval = 0.05  # 50ms minimum interval between cube sounds
+        cube_interval = 0.05  # 50 ms minimum interval between cube sounds
         if 'cube_sound' in self.last_play_time:
             time_since_last = current_time - self.last_play_time['cube_sound']
             if time_since_last < cube_interval:
-                return False  # Too soon, don't play
+                return False
         
         try:
-            # Select and play a random cube sound
             random_sound = random.choice(self.cube_sounds)
             random_sound.play()
             self.last_play_time['cube_sound'] = current_time
@@ -152,7 +140,7 @@ class SoundManager:
             return False
     
     def set_volume(self, volume):
-        """Set volume for all sound effects (0.0 to 1.0) - for backward compatibility"""
+        """Sets volume for all sound effects (0.0 to 1.0), kept for backward compatibility."""
         self.set_master_volume(volume)
     
     def set_master_volume(self, volume):
@@ -163,7 +151,6 @@ class SoundManager:
     def set_music_volume(self, volume):
         """Set music volume (0.0 to 1.0)"""
         self.music_volume = max(0.0, min(1.0, volume))
-        # Apply to pygame music
         if pygame.mixer.get_init():
             pygame.mixer.music.set_volume(self.music_volume * self.master_volume)
     
@@ -178,37 +165,32 @@ class SoundManager:
         self._update_menu_volumes()
     
     def _update_all_volumes(self):
-        """Update all sound volumes based on current settings"""
         self._update_menu_volumes()
         self._update_cube_volumes()
         if pygame.mixer.get_init():
             pygame.mixer.music.set_volume(self.music_volume * self.master_volume)
     
     def _update_menu_volumes(self):
-        """Update menu sound volumes"""
         if self.is_enabled and hasattr(self, 'sounds'):
             for sound_name, base_volume in MENU_GAINS.items():
                 if sound_name in self.sounds:
                     self.sounds[sound_name].set_volume(base_volume * self.menu_volume * self.master_volume)
     
     def _update_cube_volumes(self):
-        """Update cube sound effects volumes"""
         if self.is_enabled and hasattr(self, 'cube_sounds') and self.cube_sounds:
             for cube_sound in self.cube_sounds:
                 cube_sound.set_volume(CUBE_GAIN * self.effects_volume * self.master_volume)
 
-        # Other in-game effects (win, fail, hint, achievement)
+        # other in-game effects (win, fail, hint, achievement)
         if self.is_enabled and hasattr(self, 'sounds'):
             for sound_name, base_volume in EFFECT_GAINS.items():
                 if sound_name in self.sounds:
                     self.sounds[sound_name].set_volume(base_volume * self.effects_volume * self.master_volume)
     
     def enable(self, enabled=True):
-        """Enable or disable sound effects"""
         self.is_enabled = enabled
     
     def load_volumes_from_settings(self, settings_manager):
-        """Load volume settings from settings manager"""
         self.master_volume = settings_manager.get_master_volume() / 100.0
         self.music_volume = settings_manager.get_music_volume() / 100.0
         self.effects_volume = settings_manager.get_effects_volume() / 100.0
@@ -216,7 +198,7 @@ class SoundManager:
         self._update_all_volumes()
     
     def duck_music(self):
-        """Temporarily lower the music volume for important sound effects"""
+        """Temporarily lowers the music volume while an important sound effect plays."""
         if pygame.mixer.get_init() and pygame.mixer.music.get_busy() and not self.is_music_ducked:
             self.original_music_volume = pygame.mixer.music.get_volume()
             target_volume = self.original_music_volume * self.duck_volume_ratio
@@ -224,21 +206,21 @@ class SoundManager:
             self.is_music_ducked = True
     
     def restore_music_volume(self):
-        """Start fading the music volume back to original level after ducking"""
+        """Starts fading the music volume back to its original level after ducking."""
         if pygame.mixer.get_init() and self.is_music_ducked and self.original_music_volume is not None:
-            # Start fade-in process instead of instant restore
+            # fade in instead of restoring instantly
             self.fade_target_volume = self.original_music_volume
             self.fade_start_time = time.time()
             self.is_fading_in = True
-            # Set initial volume to ducked level
+            # start at the ducked volume
             current_ducked_volume = self.original_music_volume * self.duck_volume_ratio
             pygame.mixer.music.set_volume(current_ducked_volume)
             
-            # Reset ducking state but keep fade state active
+            # ducking ends but the fade keeps running
             self.is_music_ducked = False
     
     def update_music_fade(self):
-        """Update the music fade-in process - should be called regularly in game loop"""
+        """Advances the music fade-in, run regularly from the game loop."""
         if not self.is_fading_in or self.fade_start_time is None:
             return
         
@@ -246,72 +228,67 @@ class SoundManager:
         elapsed_time = current_time - self.fade_start_time
         
         if elapsed_time >= self.fade_in_duration:
-            # Fade complete - set final volume and clean up
+            # fade complete: set the final volume and clean up
             if pygame.mixer.get_init() and self.fade_target_volume is not None:
                 pygame.mixer.music.set_volume(self.fade_target_volume)
             self._finish_fade_in()
         else:
-            # Calculate current fade volume using smooth easing
+            # smooth easing for the fade volume
             fade_progress = elapsed_time / self.fade_in_duration
-            # Apply easing function for smoother fade (ease-out curve)
+            # ease-out curve
             eased_progress = 1 - (1 - fade_progress) ** 2
             
             if pygame.mixer.get_init() and self.fade_target_volume is not None:
-                # Calculate volume between ducked level and target
+                # volume between the ducked level and the target
                 ducked_volume = self.fade_target_volume * self.duck_volume_ratio
                 current_volume = ducked_volume + (self.fade_target_volume - ducked_volume) * eased_progress
                 pygame.mixer.music.set_volume(current_volume)
     
     def _finish_fade_in(self):
-        """Clean up after fade-in is complete"""
         self.is_fading_in = False
         self.fade_start_time = None
         self.fade_target_volume = None
         self.original_music_volume = None
     
     def play_with_music_duck(self, sound_name, duck_duration=None):
-        """Play a sound effect with music ducking and automatic restore"""
+        """Plays a sound effect with music ducking and an automatic restore."""
         if not self.is_enabled or sound_name not in self.sounds:
             return False
         
-        # Check if enough time has passed since last play
+        # same too-soon check as above
         current_time = time.time()
         if sound_name in self.last_play_time:
             time_since_last = current_time - self.last_play_time[sound_name]
             if time_since_last < self.min_interval:
-                return False  # Too soon, don't play
+                return False
         
         try:
-            # Duck the music first
             self.duck_music()
             
-            # Play the sound
             sound_channel = self.sounds[sound_name].play()
             self.last_play_time[sound_name] = current_time
             
-            # Calculate restore time based on sound duration or provided duration
+            # restore time comes from the sound duration or the given duration
             if duck_duration is None and sound_channel:
-                # Get the sound duration and add a small buffer
                 sound_length = self.sounds[sound_name].get_length()
-                duck_duration = sound_length + 0.5  # Add 500ms buffer
+                duck_duration = sound_length + 0.5  # plus a 500 ms buffer
             elif duck_duration is None:
-                duck_duration = 3.0  # Default 3 seconds if we can't get sound length
+                duck_duration = 3.0  # 3 seconds by default when the length is unknown
             
-            # Schedule music volume restore using pygame's timer
-            # Use USEREVENT + 10 which should match MUSIC_RESTORE_EVENT in game.py
+            # schedule the music volume restore with pygame's timer
+            # USEREVENT + 10 matches MUSIC_RESTORE_EVENT in game.py
             pygame.time.set_timer(pygame.USEREVENT + 10, int(duck_duration * 1000))
             return True
             
         except Exception as e:
             print(f"Error playing sound with music duck {sound_name}: {e}")
-            # Make sure to restore music even if sound fails
+            # restore the music even if the sound fails
             self.restore_music_volume()
             return False
         
     def test_sounds(self):
-        """Test if sounds are working"""
         print("Testing sound effects...")
         for sound_name in self.sounds:
             print(f"Playing {sound_name}...")
             self.play(sound_name)
-            pygame.time.delay(500)  # Wait half a second between sounds
+            pygame.time.delay(500)  # half a second between sounds

@@ -16,7 +16,6 @@ FPS_LIMIT_MIN, FPS_LIMIT_MAX, FPS_LIMIT_STEP = 20, 240, 10
 class SettingsMixin:
     """Settings: display, graphics and audio values, and the settings and controls pages."""
 
-    # ================================================================ display settings
     def _load_display_state(self):
         mode, index, size = display_manager.resolve(self.settings_manager.settings)
         self.display_mode = mode
@@ -158,7 +157,6 @@ class SettingsMixin:
             return self.selected_difficulty
         return None
 
-    # ================================================================ simple settings
     def _on_fps_toggle(self, value):
         self.sound_manager.play("menu_select")
         self.show_fps = value
@@ -252,7 +250,6 @@ class SettingsMixin:
         width = self.pages[menu]["width"]
         control_w = min(ui.px(440), int(width * 0.5))
 
-        # Display
         self._section(menu, "Display", top=20)
         mode_index = display_manager.MODES.index(self.pending_mode)
         mode_items = [(display_manager.MODE_LABELS[m], i) for i, m in enumerate(display_manager.MODES)]
@@ -336,7 +333,6 @@ class SettingsMixin:
         self._row(menu, "Show FPS counter", [self._toggle(menu, self.show_fps, self._on_fps_toggle)],
                   separator=False)
 
-        # Background
         self._section(menu, "Background")
         bg_items = backgrounds.menu_items()
         bg_ids = [key for _, key in bg_items]
@@ -348,7 +344,6 @@ class SettingsMixin:
                                                self._on_stars_toggle, "background_stars")],
                   desc="A star field on night and space backgrounds.", separator=False)
 
-        # Audio
         self._section(menu, "Audio")
         mono = ui.FONT_MONO
         slider_w = control_w - ui.px(86)
@@ -360,7 +355,6 @@ class SettingsMixin:
             self.volume_labels[key] = label
             self._row(menu, title, [label, slider], separator=key != "menu_volume")
 
-        # Gameplay
         self._section(menu, "Gameplay")
         self._row(menu, "Show hints", [self._toggle(menu, self.hints_enabled, self._on_hints_toggle)],
                   desc="Offer a hint after 30 seconds without a move on Easy, Medium and Hard.")
@@ -370,7 +364,6 @@ class SettingsMixin:
                                 "show_scramble_animation")],
                   desc="Off starts every mode already scrambled, with no animation.", separator=False)
 
-        # Accessibility
         self._section(menu, "Accessibility")
         scheme_ids = [key for _, key in COLOR_SCHEME_ITEMS]
         scheme = settings.get("color_scheme", "standard")

@@ -30,7 +30,6 @@ class MovesMixin:
         return 3 if self.cube_size_lock(difficulty) else self.equipped_cube_size()
 
     def active_cube_size(self):
-        """Size of the cube for the selected mode right now."""
         return self.cube_size_for(self.menu.get_selected_difficulty())
 
     def apply_cube_size(self):
@@ -51,16 +50,14 @@ class MovesMixin:
         self.renderer.update_cube_colors()
 
     def can_make_move(self):
-        """Check if the player is allowed to make a move (considering move limits)"""
-        # Don't allow new moves while animating or if game is over
+        # no new moves while animating or after game over
         if self.renderer.is_animating or self.game_over:
             return False
         
-        # Allow moves during scrambling
+        # moves are allowed while scrambling
         if hasattr(self, 'is_scrambling') and self.is_scrambling:
             return True
         
-        # Check if cube is already solved
         if self.cube_solved:
             return False
 
@@ -68,15 +65,12 @@ class MovesMixin:
         if self.mp_blocks_moves():
             return False
         
-        # Check move limit
         if self.move_limit is not None and self.move_counter >= self.move_limit:
             return False
         
         return True
     
     def execute_cube_move(self, move_notation):
-        """Execute a Rubik's cube move with animation"""
-        # Check if move is allowed before executing
         if not self.can_make_move():
             return
 
@@ -86,7 +80,7 @@ class MovesMixin:
             self.show_banner(f"The {n}x{n} cube has no middle slice")
             return
 
-        # Check if this move matches the expected hint move
+        # does the move match the suggested hint move
         hint_move_matches = False
         if self.hint_expanded and len(self.hint_moves_sequence) > 0:
             if self.hint_moves_completed < len(self.hint_moves_sequence):
@@ -97,43 +91,40 @@ class MovesMixin:
                 else:
                     self.debug_print(f"Move {move_notation} doesn't match expected hint move {expected_move}")
         
-        # Reset hint timer when making a move (pass whether it matched)
+        # reset the hint timer, passing whether the move matched
         self.reset_hint_timer(hint_move_matches)
         
-        # Only start timer if not scrambling
+        # the timer starts only outside scrambling
         if not hasattr(self, 'is_scrambling') or not self.is_scrambling:
             if self.start_time is None:
                 self.start_time = time.time()
 
-        # Start animation first
-        face_name = move_notation.replace("'", "") # FIX AND REMOVE THIS LINES
+        face_name = move_notation.replace("'", "")
         clockwise = "'" not in move_notation
         
         if self.renderer.start_face_animation(face_name, clockwise):
-            # Play random cube movement sound
             self.sound_manager.play_random_cube_sound()
             
-            # Store the move to execute when animation completes
+            # the move to execute when the animation completes
             self.renderer.pending_move = move_notation
             
-            # Only increment move counter if not scrambling
+            # the move counter counts only outside scrambling
             if not hasattr(self, 'is_scrambling') or not self.is_scrambling:
                 self.move_counter += 1
                 self.mp_record_move(move_notation)
                 self.debug_print(f"Move {self.move_counter}: {move_notation} (animating)")
                 
-                # Check if we've reached the move limit after incrementing
+                # check the move limit after incrementing
                 if (self.move_limit is not None and 
                     self.move_counter >= self.move_limit and 
                     not self.cube_solved):
-                    # Show warning when reaching move limit
+                    # warn when the move limit is reached
                     self.show_banner(f"Move limit reached ({self.move_counter} of {self.move_limit})")
             else:
                 self.debug_print(f"Scramble move: {move_notation} (animating)")
     
     def undo_move(self):
-        """Undo the last move"""
-        # Don't allow undo if animating
+        # no undo while animating
         if self.renderer.is_animating:
             return
 
@@ -146,14 +137,13 @@ class MovesMixin:
         if self.in_run() and not self.run_can_undo():
             return
         
-        # Allow undo in limited moves mode even when limit is reached (gives player a chance to recover)
-        # But don't allow undo if game is over for other reasons (time limit, etc.)
+        # undo is allowed at the move limit so the player can recover
+        # after game over for other reasons (time limit and so on) undo stays disabled
         if self.game_over and hasattr(self, 'game_over_reason') and self.game_over_reason != "moves_exceeded":
             self.debug_print("Cannot undo: Game is over")
             return
         
         if self.renderer.rubiks_cube.undo_last_move():
-            # Play random cube movement sound for undo
             self.sound_manager.play_random_cube_sound()
             if self.move_limit is not None and self.move_counter >= self.move_limit:
                 self.undo_at_limit = True
@@ -165,13 +155,13 @@ class MovesMixin:
             self.move_counter = max(0, self.move_counter - 1)
             self.debug_print(f"Move undone. Move count: {self.move_counter}")
             
-            # If we were in game over state due to move limit, reset it since we now have moves available
+            # the move limit game over ends once an undo frees a move
             if (self.game_over and hasattr(self, 'game_over_reason') and 
                 self.game_over_reason == "moves_exceeded" and 
                 self.move_limit is not None and self.move_counter < self.move_limit):
                 self.game_over = False
                 self.game_over_reason = None
-                # Close results window if it's open
+                # close the results window if it is open
                 if self.results_window.active:
                     self.results_window.close_results()
                 self.show_banner(f"Undo gave you a move back ({self.move_counter} of {self.move_limit})")
@@ -179,8 +169,6 @@ class MovesMixin:
             self.debug_print("No moves to undo")
     
     def scramble_cube(self):
-        """Scramble the cube"""
-        # Play a cube sound for scrambling
         self.sound_manager.play_random_cube_sound()
         
         self.renderer.rubiks_cube.scramble(25)
@@ -190,7 +178,7 @@ class MovesMixin:
         self.cube_solved = False
         self.debug_print("Cube scrambled!")
         
-        # Record scramble for achievements and show notifications if any unlocked
+        # record the scramble for achievements and show any unlocked
         newly_unlocked = self.achievements_manager.record_scramble()
         if newly_unlocked:
             self.enqueue_achievement_notifications(newly_unlocked, delay_seconds=0.0)
@@ -210,9 +198,7 @@ class MovesMixin:
         return sequence
 
     def _scramble_solvable_within(self, max_moves, num_moves, attempts=10):
-        """Face-turn scramble that the hint solver (G key) solves in at most `max_moves` game
-        moves, a half turn counting as the two clicks it takes. Slice moves are left out because
-        the solver only turns faces, so they would inflate its solution. Returns None if none found."""
+        """Face-turn scramble that the hint solver (G key) solves in at most `max_moves` game moves, counting a half turn as two clicks. Slice moves are left out because the solver only turns faces and they would inflate its solution. Returns None if none is found."""
         from src import solver
         for _ in range(attempts):
             sequence = self._random_scramble(num_moves, face_turns_only=True)
@@ -230,7 +216,6 @@ class MovesMixin:
         return None
 
     def animated_scramble_cube(self, num_moves, sequence=None):
-        """Scramble the cube with animated moves for visual effect"""
         scramble_sequence = sequence if sequence is not None else self._random_scramble(num_moves)
         num_moves = len(scramble_sequence)
 
@@ -248,55 +233,49 @@ class MovesMixin:
             self.is_scrambling = True
             return
 
-        # Store original animation duration (unless a scramble is already running) and scramble faster
+        # save the original animation duration unless a scramble is already running, then scramble faster
         if not hasattr(self, 'original_animation_duration'):
             self.original_animation_duration = self.renderer.animation_duration
-        self.renderer.animation_duration = 0.1  # Faster animation (100ms instead of 300ms)
+        self.renderer.animation_duration = 0.1  # 100 ms instead of 300 ms
 
-        # Store the scramble sequence for animated execution
         self.scramble_queue = scramble_sequence.copy()
         self.is_scrambling = True
         self.scramble_start_time = time.time()
     
     def animated_daily_scramble_cube(self, num_moves=20):
-        """Scramble the cube with the daily deterministic scramble (animated).
-        All players get the same scramble for the current UTC date."""
+        """Animated daily scramble. All players get the same one for the current UTC date."""
         
-        # Get the daily scramble sequence from the cube
         scramble_sequence = self.renderer.rubiks_cube.get_daily_scramble_sequence(num_moves)
         
         self._start_scramble(scramble_sequence)
         self.debug_print(f"Starting daily scramble with {num_moves} moves: {' '.join(scramble_sequence)}")
     
     def update_animated_scramble(self):
-        """Update the animated scrambling process"""
         if not hasattr(self, 'is_scrambling') or not self.is_scrambling:
             return
         
-        # Don't execute next move if animation is still running
+        # wait for the running animation before the next move
         if self.renderer.is_animating:
             return
         
-        # Check if we have more moves to execute
+        # more moves left in the queue
         if hasattr(self, 'scramble_queue') and self.scramble_queue:
-            # Execute the next move
             next_move = self.scramble_queue.pop(0)
             self.execute_cube_move(next_move)
             self.debug_print(f"Scramble move: {next_move} ({len(self.scramble_queue)} moves remaining)")
         else:
-            # Scrambling complete
             self.is_scrambling = False
-            self.move_counter = 0  # Reset move counter after scrambling
-            self.start_time = None  # Reset timer
+            self.move_counter = 0  # the move counter resets after scrambling
+            self.start_time = None
             
-            # Restore original animation duration
+            # restore the original animation duration
             if hasattr(self, 'original_animation_duration'):
                 self.renderer.animation_duration = self.original_animation_duration
                 delattr(self, 'original_animation_duration')
             
             self.debug_print("Fast animated scrambling complete!")
             
-            # Clear move history to prevent undoing scramble moves
+            # clear the history so the scramble cannot be undone
             if hasattr(self.renderer.rubiks_cube, 'move_history'):
                 self.renderer.rubiks_cube.move_history.clear()
     
@@ -341,18 +320,17 @@ class MovesMixin:
         self.renderer.animation_duration = self._menu_shuffle_saved_duration
 
     def _scramble_sequence_for(self, difficulty, time_limit=None, move_limit=None, n=3):
-        """The scramble moves of a mode on an n cube (None for Free Play). Limited Moves asks
-        the solver, which can take a moment."""
+        """Scramble moves of a mode on an n cube, None for Free Play. Limited Moves asks the solver, which can take a moment."""
         import random
         if difficulty == "freeplay":
-            # Free play: Keep cube solved (no scrambling)
+            # Free play: the cube stays solved
             return None
         if difficulty == "easy":
             return self._random_scramble(5, n=n)
         if difficulty == "medium":
             return self._random_scramble(10, n=n)
         if difficulty == "hard":
-            # Hard: Random scramble with 30 to 70 moves
+            # Hard: random scramble of 30 to 70 moves
             return self._random_scramble(random.randint(30, 70), n=n)
         if difficulty == "limited_time":
             # Limited Time: the scramble's own inverse is a solution of the same length, so
@@ -373,16 +351,12 @@ class MovesMixin:
             if sequence is None:
                 sequence = self._random_scramble(max(1, min(6, limit)), face_turns_only=True)
             return sequence
-        # Default case (fallback)
         return self._random_scramble(20, n=n)
 
     def scramble_cube_by_difficulty(self, difficulty, sequence=None):
-        """Scramble the cube based on difficulty level. A given ``sequence`` (a multiplayer
-        match's shared scramble) is applied at once instead of a new one."""
-        # Play a cube sound for scrambling
+        """Scrambles by difficulty. A given sequence (a multiplayer match's shared scramble) is applied at once instead of a new one."""
         self.sound_manager.play_random_cube_sound()
         
-        # Get difficulty configuration from menu
         game_mode_config = self.menu.get_game_mode_config(difficulty)
         
         # Drop any move still animating from the previous game, so it is not applied to the new cube
@@ -392,30 +366,27 @@ class MovesMixin:
         self.renderer.animation_cubes = []
         self.scramble_queue = []
 
-        # ALWAYS reset the cube to solved state first before applying any difficulty-specific scrambling.
+        # reset to a solved cube before any scrambling
         # A given sequence is a multiplayer match, always played on the 3x3.
         size = 3 if sequence is not None else self.cube_size_for(difficulty)
         self.renderer.rubiks_cube = RubiksCube(size)
         self.debug_print("Cube reset to solved state")
         
-        # A new game: no hint opened and no undo at the move limit yet
+        # a new game starts with no hint opened and no undo at the move limit
         self.hint_used_this_game = False
         self.undo_at_limit = False
 
-        # Reset challenge mode variables
         self.time_limit = None
         self.move_limit = None
         self.game_over = False
         self.game_over_reason = None
         
-        # Reset hint system
         self.hint_banner_active = False
         self.hint_expanded = False
         self.hint_banner_alpha = 0.0
         self.hint_current_suggestion = None
         self.last_move_time = time.time()
         
-        # Reset visual hint (3D arrow) state
         self.show_visual_hint = False
         self.visual_hint_face = None
         self.hint_moves_sequence = []
@@ -423,7 +394,7 @@ class MovesMixin:
         with self._solution_lock:
             self._cached_solution_moves = None
         
-        # Set up challenge limits based on game mode
+        # challenge limits depend on the game mode
         if "time_limit" in game_mode_config:
             self.time_limit = game_mode_config["time_limit"]
             self.debug_print(f"Time limit set to {self.time_limit} seconds")
@@ -435,7 +406,7 @@ class MovesMixin:
         if sequence is not None:
             self._start_scramble(list(sequence), instant=True)
         elif difficulty == "daily_cube":
-            # Daily Cube: Same scramble for all players today
+            # Daily Cube: the same scramble for all players today
             self.animated_daily_scramble_cube(20)
             self.debug_print(f"Daily Cube mode: Using today's daily scramble!")
         elif difficulty == "roguelike":
@@ -447,7 +418,7 @@ class MovesMixin:
                 self.animated_scramble_cube(len(sequence), sequence)
             self.debug_print(f"{difficulty}: scramble with {len(sequence or [])} moves")
 
-        # Update cube colors and reset game state
+        # update cube colors and reset game state
         self.renderer.update_cube_colors()
         self.move_counter = 0
         self.start_time = None

@@ -40,20 +40,19 @@ def main():
     use_hdr = bool(settings.settings.get("hdr_enabled", False)) and hdr_output.display_hdr_info(index)[0]
     paper_white = settings.settings.get("hdr_paper_white", hdr_output.PAPER_WHITE_DEFAULT)
 
-    # Create and run the loading animation in the final window
+    # the loading animation runs in the final window
     loading_animation = LoadingAnimation(mode, index, size, hdr=use_hdr, paper_white=paper_white)
 
-    # Run the loading animation synchronously
+    # runs synchronously
     if loading_animation.run():
         print("Loading complete, starting game...")
 
-        # Reuse the same window and OpenGL context for a seamless transition
+        # reuse the same window and OpenGL context for a seamless transition
         game = Game(existing_screen=loading_animation.screen)
         game.run()
     else:
         print("Loading cancelled or failed")
 
-    # Clean up
     pygame.quit()
     sys.exit()
 

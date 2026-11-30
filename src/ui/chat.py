@@ -22,7 +22,6 @@ CLOSED_LINES = 5     # newest messages shown while closed
 REF = ui.SIZE_SMALL  # type size of the messages
 
 
-# ---------------------------------------------------------------- text with emoji
 def _is_emoji(ch):
     # Open Sans covers the Latin, Greek and Cyrillic text and the usual punctuation below U+2190
     return ord(ch) >= 0x2190 or ch == "\u200d"
@@ -116,7 +115,6 @@ class ChatBox:
         self._drag = False
         self.rect = self.input_rect = None
 
-    # ------------------------------------------------------------ input
     def handle_event(self, event):
         """Returns True if the event was for the chat."""
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
@@ -302,7 +300,6 @@ class ChatBox:
         if text:
             self.on_send(text)
 
-    # ------------------------------------------------------------ drawing
     def _block(self, msg, mine, width):
         """A message: the name, then the text wrapped under it."""
         key = (msg["at"], msg["id"], msg["text"], width, ui.scale())

@@ -11,7 +11,6 @@ import pygame_menu
 
 from utils.path_helper import resource_path
 
-# ---------------------------------------------------------------- colors
 BG = (13, 16, 20)
 SURFACE = (22, 26, 32)
 SURFACE_2 = (30, 35, 43)
@@ -71,7 +70,6 @@ MODE_ICONS = {
     "roguelike": "layers",
 }
 
-# ---------------------------------------------------------------- fonts
 FONT_DISPLAY = pygame_menu.font.FONT_BEBAS
 FONT_BODY = pygame_menu.font.FONT_OPEN_SANS
 FONT_BODY_BOLD = pygame_menu.font.FONT_OPEN_SANS_BOLD
@@ -89,7 +87,6 @@ SIZE_CAPTION = 17
 
 MIN_FONT_PX = 13
 
-# ---------------------------------------------------------------- scaling
 REFERENCE_SIZE = (1920, 1080)
 _scale = 1.0
 _screen = REFERENCE_SIZE
@@ -152,7 +149,6 @@ def mono_font(ref_size=SIZE_BODY, bold=False):
     return font(FONT_MONO_BOLD if bold else FONT_MONO, fs(ref_size))
 
 
-# ---------------------------------------------------------------- icons
 _icon_cache = {}
 
 
@@ -188,7 +184,6 @@ def clear_caches():
     _logo_cache.clear()
 
 
-# ---------------------------------------------------------------- text
 def _render_display(text, fnt, color):
     """Bebas has a hairline word space and a loose apostrophe: space words
     properly and pull the apostrophe in."""
@@ -262,7 +257,6 @@ def wrap(text, fnt, max_width):
     return lines
 
 
-# ---------------------------------------------------------------- shapes
 def radius(ref=10):
     return max(2, px(ref))
 
@@ -358,7 +352,6 @@ def keycap(surface, x, y, label, fnt=None):
     return rect.width
 
 
-# ---------------------------------------------------------------- signature: cube mark
 _COS30 = math.cos(math.radians(30))
 
 

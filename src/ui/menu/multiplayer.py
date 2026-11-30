@@ -37,7 +37,6 @@ class MultiplayerMixin:
     def mp(self):
         return self.game.mp
 
-    # ================================================================ navigation
     def open_multiplayer(self, silent=False):
         """Open the lobby page when in a lobby, else the host / join page."""
         if not silent:
@@ -178,7 +177,6 @@ class MultiplayerMixin:
     def _mp_resume(self):
         self._play_current_difficulty()
 
-    # ================================================================ live refresh
     def _mp_signature(self):
         """Everything the multiplayer pages show; they are rebuilt when it changes."""
         mp = self.game.mp if self.game else None
@@ -227,7 +225,6 @@ class MultiplayerMixin:
             self._build_multiplayer_page(self.multiplayer_menu)
         self._update_hover(pygame.mouse.get_pos())
 
-    # ================================================================ pages
     @_batched(_first_arg)
     def _build_multiplayer_page(self, menu):
         menu.clear()
@@ -435,7 +432,6 @@ class MultiplayerMixin:
             self._spacer(menu, 48)
             return
 
-        # Players
         players = mp.player_list()
         self._section(menu, f"Players  {len(players)} / {MAX_PLAYERS}")
         for p in players:
@@ -447,7 +443,6 @@ class MultiplayerMixin:
             holder["widget"] = widget
             self._spacer(menu, 6)
 
-        # Mode
         host = mp.is_host()
         self._section(menu, "Mode" if host else "Mode chosen by the host")
         chip_w = (width - gap * (len(MODES) - 1)) // len(MODES)
@@ -480,7 +475,6 @@ class MultiplayerMixin:
                 tab.readonly = not host or mp.in_match()
                 tabs.pack(tab)
 
-        # Actions
         self._spacer(menu, 36)
         bw = (width - gap) // 2
         actions = menu.add.frame_h(width, ui.px(64), padding=0)
@@ -514,7 +508,6 @@ class MultiplayerMixin:
                          icon_name="log-out")
         self._spacer(menu, 48)
 
-    # ================================================================ surfaces and painters
     def _lobby_code_surface(self, width, height):
         mp = self.mp
         surf = pygame.Surface((width, height), pygame.SRCALPHA)

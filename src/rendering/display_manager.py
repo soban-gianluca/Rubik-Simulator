@@ -154,11 +154,7 @@ def resolve(settings):
 
 
 def open_window(mode, display_index, size, hdr=False):
-    """Create (or recreate) the OpenGL window. Returns the display surface.
-
-    ``hdr`` requests a 16-bit float framebuffer (see src/hdr.py); if the driver
-    refuses it, a normal window is created instead.
-    """
+    """Creates (or recreates) the OpenGL window and returns the display surface. `hdr` requests a 16-bit float framebuffer (see src/rendering/hdr.py); if the driver refuses it, a normal window is created."""
     from src.rendering import hdr as hdr_output
 
     flags = DOUBLEBUF | OPENGL

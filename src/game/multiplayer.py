@@ -47,7 +47,6 @@ class MultiplayerMixin:
         self._mp_resumed = False         # this match was rejoined (achievements)
         self._mp_finish_ping = None      # ping when the local player solved (achievements)
 
-    # ------------------------------------------------------------ state for other modules
     def mp_blocks_moves(self):
         if not self.mp.in_match():
             return False
@@ -62,7 +61,6 @@ class MultiplayerMixin:
             return False
         return not self.menu.is_active() or self.menu.current_menu is self.menu.lobby_menu
 
-    # ------------------------------------------------------------ per frame
     def update_multiplayer(self):
         # Entering a lobby ends a single player game in progress
         in_lobby = self.mp.in_lobby() or self.mp.phase == "waiting"
@@ -113,7 +111,6 @@ class MultiplayerMixin:
             elapsed = now - self.start_time if self.start_time else 0.0
             self.mp.report_progress(self.move_counter, elapsed, "solving", self.mp_moves)
 
-    # ------------------------------------------------------------ match flow
     def mp_request_start(self):
         """Host: make the shared scramble, then start the match for everyone."""
         if not self.mp.can_start() or self._mp_scramble_busy:
@@ -232,7 +229,6 @@ class MultiplayerMixin:
             self.menu.toggle()
         self.menu.open_multiplayer(silent=True)
 
-    # ------------------------------------------------------------ confirmations
     def mp_confirm_leave(self):
         if self.mp.is_host() and self.mp.connected_count() > 1:
             successor = self.mp._successor(exclude=self.mp.user_id)
@@ -265,7 +261,6 @@ class MultiplayerMixin:
             ("Remove from lobby", "user-x", ui.DANGER, lambda: self.mp_confirm_kick(player_id)),
         ])
 
-    # ------------------------------------------------------------ input
     def handle_popup_event(self, event):
         """Popups take input before everything else. Returns True if consumed."""
         if self.dialog.active:
@@ -307,7 +302,6 @@ class MultiplayerMixin:
                 return manageable
         return False
 
-    # ------------------------------------------------------------ drawing
     def network_icon(self, size):
         q = self.mp.connection_quality()
         return ui.icon(QUALITY_ICON[q], size, QUALITY_COLOR[q])

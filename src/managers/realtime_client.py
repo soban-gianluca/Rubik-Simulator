@@ -39,7 +39,6 @@ class RealtimeClient:
         self._samples = []
         self._missed = 0
 
-    # ------------------------------------------------------------ public
     def start(self):
         threading.Thread(target=self._run, daemon=True).start()
         threading.Thread(target=self._heartbeat_loop, daemon=True).start()
@@ -67,7 +66,6 @@ class RealtimeClient:
         if self._joined:
             self._send(self.topic, "presence", {"type": "presence", "event": "track", "payload": meta})
 
-    # ------------------------------------------------------------ socket
     def _url(self):
         return (SUPABASE_URL.replace("https://", "wss://")
                 + f"/realtime/v1/websocket?apikey={SUPABASE_KEY}&vsn=1.0.0")

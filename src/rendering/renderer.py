@@ -14,37 +14,33 @@ from src.rubiks_cube import parse_turn
 
 class Renderer:
     def __init__(self, width=1280, height=720, cube_path="utils/cube.obj"):
-        # Initialize properties
         self.width = width
         self.height = height
         self.cube_path = cube_path
-        self.fov = 60 # Field of view for perspective projection
+        self.fov = 60 # degrees
 
-        # OpenGL cube data
         self.obj_vertices = []
         self.obj_faces = []
         self.single_cube_display_list = None
 
-        # 3x3x3 cube positions and colors
-        self.cube_size = 1.2  # Larger size for better appearance
-        self.cube_spacing = 0.52  # Negative spacing to make cubes overlap slightly
+        self.cube_size = 1.2
+        self.cube_spacing = 0.52
         self.cubes = []
 
-        # Animation system
         self.is_animating = False
         self.animation_start_time = 0
-        self.animation_duration = 0.3  # 300ms animation
+        self.animation_duration = 0.3  # seconds
         self.animating_face = None
         self.animation_axis = None
         self.animation_angle_total = 0
         self.animation_clockwise = True
-        self.animation_cubes = []  # Cubes that are part of the rotating face
-        self.pending_move = None  # Move to execute when animation completes
+        self.animation_cubes = []  # cubes of the rotating layer
+        self.pending_move = None  # move to execute when the animation completes
 
         # Viewport the 3D scene is drawn at (larger than the window with supersampling)
         self.viewport_size = (width, height)
 
-        # Rubik's cube face colors - define colors before initializing cubes
+        # face colors, defined before the cubes are initialized
         self.cube_colors = {
             'white': (1.0, 1.0, 1.0),     # Top
             'yellow': (1.0, 1.0, 0.0),    # Bottom
@@ -55,32 +51,27 @@ class Renderer:
             'black': (0.1, 0.1, 0.1)      # Internal faces
         }
 
-        # Import and initialize the Rubik's cube logic
         from src.rubiks_cube import RubiksCube
         self.rubiks_cube = RubiksCube()
         self.skin = cube_skins.get_skin(cube_skins.DEFAULT_SKIN)
         self._time_origin = time.perf_counter()
 
-        # Now initialize cubes after colors are defined
+        # cubes are initialized after the colors
         self.initialize_cubes()
 
-        # Load the single cube model
         self.load_obj(resource_path(self.cube_path))
 
-        # Initialize OpenGL settings
         self.setup_opengl()
 
-        # Procedural background (see src/backgrounds.py)
         self.background = backgrounds.Background()
         self.background_choice = backgrounds.DEFAULT_STYLE
         self.background_mode = "freeplay"
         self.set_background()
 
-        # Create optimized display list for single cube
         self.create_cube_materials()
         self.create_display_list()
 
-        # Store camera rotation for manual control
+        # camera rotation for manual control
         self.rotation_x = 0
         self.rotation_y = 0
 
@@ -125,9 +116,8 @@ class Renderer:
         self.background.draw(self.rotation_x, self.rotation_y)
 
     def start_face_animation(self, face_name, clockwise=True):
-        """Start animation for a face rotation"""
         if self.is_animating:
-            return False  # Already animating
+            return False
         
         # The layer and axis come from the cube model, so every size animates its own layers
         turn = parse_turn(face_name, self.rubiks_cube.n)
@@ -135,7 +125,6 @@ class Renderer:
             return False
         axis, layer, sign = turn
 
-        # Set up animation
         self.is_animating = True
         self.animation_start_time = time.time()
         self.animating_face = face_name
@@ -143,13 +132,12 @@ class Renderer:
         self.animation_angle_total = 90 * (sign if clockwise else -sign)
         self.animation_clockwise = clockwise
 
-        # Find cubes that are part of this layer
+        # cubes in this layer
         self.animation_cubes = [cube for cube in self.cubes if cube['index'][axis] == layer]
         
         return True
     
     def update_animation(self):
-        """Update animation state and return current rotation angle"""
         if not self.is_animating:
             return 0
         
@@ -157,27 +145,26 @@ class Renderer:
         elapsed = current_time - self.animation_start_time
         progress = min(elapsed / self.animation_duration, 1.0)
         
-        # Use easing function for smooth animation
-        # Ease-out cubic: 1 - (1-t)^3
+        # ease-out cubic: 1 - (1-t)^3
         eased_progress = 1 - (1 - progress) ** 3
         
         current_angle = self.animation_angle_total * eased_progress
         
-        # Check if animation is complete
+        # animation complete
         if progress >= 1.0:
             self.is_animating = False
             
-            # Execute the pending logical move immediately when animation completes
+            # the pending logical move applies when the animation completes
             if hasattr(self, 'pending_move') and self.pending_move:
                 self.rubiks_cube.execute_move(self.pending_move)
                 self.pending_move = None
                 self._carry_grain_orientation()
-                # Update cube colors immediately to prevent flicker
+                # update the colors now to prevent flicker
                 self.update_cube_colors()
             
             self.animating_face = None
             self.animation_cubes = []
-            return self.animation_angle_total  # Return final angle
+            return self.animation_angle_total
         
         return current_angle
     
@@ -209,7 +196,6 @@ class Renderer:
         return self.cubie_scale() * ((n - 1) / 2 * self.cube_spacing * 0.85 + 0.8 * 0.27)
 
     def initialize_cubes(self):
-        """Initialize the position and colors for each small cube in the n x n x n grid"""
         self.cubes = []
         n = self.rubiks_cube.n
         # One step between neighboring cubies, in grid_pos units (doubled, centered coordinates)
@@ -226,7 +212,6 @@ class Renderer:
         self.update_cube_colors()
 
     def update_cube_colors(self):
-        """Update cube colors based on current Rubik's cube state and the skin"""
         if len(self.cubes) != self.rubiks_cube.n ** 3:
             self.initialize_cubes()  # a cube of another size was put in: rebuild the cubies
             return
@@ -246,7 +231,6 @@ class Renderer:
             cube['frames'] = np.array(frames, dtype=np.float32)
     
     def load_obj(self, filename):
-        """Load vertices, faces, and normals from OBJ file"""
         vertices = []
         faces = []
         normals = []
@@ -254,15 +238,13 @@ class Renderer:
         with open(filename, 'r') as file:
             for line in file:
                 if line.startswith('v '):
-                    # Parse vertex coordinates
                     coords = line.strip().split()[1:]
                     vertices.append([float(coord) for coord in coords])
                 elif line.startswith('vn '):
-                    # Parse normals
                     coords = line.strip().split()[1:]
                     normals.append([float(coord) for coord in coords])
                 elif line.startswith('f '):
-                    # Parse face indices (convert from 1-based to 0-based)
+                    # OBJ face indices are 1-based, converted to 0-based
                     face_data = line.strip().split()[1:]
                     face = []
                     for vertex_data in face_data:
@@ -275,13 +257,11 @@ class Renderer:
         self.obj_faces = faces
         
     def setup_opengl(self):
-        """Initialize OpenGL settings"""
-        # Reset matrices
         glMatrixMode(GL_PROJECTION)
         glLoadIdentity()
-        # Set up perspective projection
+        # perspective projection
         gluPerspective(self.fov, (self.width/self.height), 0.1, 50.0)
-        # Set the viewport to match window size
+        # viewport matches the window size
         glViewport(0, 0, self.width, self.height)
         
         glMatrixMode(GL_MODELVIEW)
@@ -290,22 +270,22 @@ class Renderer:
         glEnable(GL_DEPTH_TEST)
         glEnable(GL_LIGHTING)
         
-        # Enable multiple light sources
+        # three lights
         glEnable(GL_LIGHT0)
         glEnable(GL_LIGHT1)
         glEnable(GL_LIGHT2)
         
-        # Increase ambient light for all faces to have base illumination
+        # stronger ambient light gives every face a base illumination
         glLightfv(GL_LIGHT0, GL_AMBIENT, [0.4, 0.4, 0.4, 1])
         glLightfv(GL_LIGHT0, GL_DIFFUSE, [0.6, 0.6, 0.6, 1])
         glLightfv(GL_LIGHT0, GL_POSITION, [2, 2, 2, 1])  # Front-top-right
         
-        # Add light from opposite direction
+        # second light from the opposite direction
         glLightfv(GL_LIGHT1, GL_AMBIENT, [0.2, 0.2, 0.2, 1])
         glLightfv(GL_LIGHT1, GL_DIFFUSE, [0.4, 0.4, 0.4, 1])
         glLightfv(GL_LIGHT1, GL_POSITION, [-2, -2, -2, 1])  # Back-bottom-left
         
-        # Add a third light for better coverage
+        # third light for better coverage
         glLightfv(GL_LIGHT2, GL_AMBIENT, [0.2, 0.2, 0.2, 1])
         glLightfv(GL_LIGHT2, GL_DIFFUSE, [0.3, 0.3, 0.3, 1])
         glLightfv(GL_LIGHT2, GL_POSITION, [-2, 2, -2, 1])  # Back-top-left
@@ -314,12 +294,8 @@ class Renderer:
         glColorMaterial(GL_FRONT_AND_BACK, GL_AMBIENT_AND_DIFFUSE)
 
     def create_display_list(self):
-        """Create optimized display lists for the Rubik's cube"""
         self.create_single_cube_display_list()
 
-    # ------------------------------------------------------------------
-    # Cube materials: procedural grain texture + one small GLSL program
-    # ------------------------------------------------------------------
     _CUBE_VERT = """
 #version 120
 varying vec3 vObjP;
@@ -1205,7 +1181,7 @@ void main() {
         verts -= (verts.min(axis=0) + verts.max(axis=0)) / 2
         center = np.zeros(3)
 
-        # Smooth vertex normals (area weighted face normals), oriented outward
+        # smooth vertex normals (area weighted face normals), oriented outward
         vnormals = np.zeros_like(verts)
         for f in faces:
             fn = np.cross(verts[f[1]] - verts[f[0]], verts[f[2]] - verts[f[0]])
@@ -1278,16 +1254,11 @@ void main() {
             glUniform4fv(self._plate_loc, 6, np.array(plate_ranges, dtype=np.float32))
             glUseProgram(0)
 
-        # Keep single_cube_display_list for backward compatibility
+        # alias kept for old callers
         self.single_cube_display_list = self.face_display_lists[0]
 
     def rotate_camera(self, azimuth=0, elevation=0):
-        """Rotate camera around the cube
-
-        Args:
-            azimuth: Horizontal rotation angle (around y-axis)
-            elevation: Vertical rotation angle (around x-axis)
-        """
+        """Rotates the camera: azimuth around the y-axis, elevation around the x-axis."""
         # Pitch (rotation_x) is never clamped, so the camera can loop past vertical
         # and end up upside down. Once that happens, a rightward mouse drag needs to
         # keep turning the view the way the (now inverted) viewer expects, so flip the
@@ -1296,7 +1267,6 @@ void main() {
             azimuth = -azimuth
         self.rotation_y += azimuth
         self.rotation_x += elevation
-        # Vertical limit removed to allow unrestricted look-around
 
     def is_upside_down(self):
         """
@@ -1309,11 +1279,9 @@ void main() {
         return math.cos(math.radians(self.rotation_x)) < 0
         
     def render_cube(self):
-        """Render the Rubik's cube using individual cubes with animation"""
         if not hasattr(self, 'face_display_lists'):
             return
         
-        # Get current animation angle
         animation_angle = self.update_animation()
         
         textured = self.cube_program is not None
@@ -1335,7 +1303,6 @@ void main() {
         body_color = self.skin["body"]
         glEnable(GL_CULL_FACE)  # the cubie mesh is closed and wound outward
 
-        # Render each small cube
         for cube in self.cubes:
             position = cube['position']
             colors = cube['colors']
@@ -1343,15 +1310,14 @@ void main() {
             
             glPushMatrix()
             
-            # Position this cube
             glTranslatef(position[0], position[1], position[2])
             
-            # Apply animation rotation if this cube is part of the animating face
+            # rotation applies only to cubes in the animating layer
             if is_animating_cube and self.is_animating:
-                # Translate to origin for rotation
+                # translate to the origin for the rotation
                 glTranslatef(-position[0], -position[1], -position[2])
                 
-                # Apply rotation around the face axis
+                # rotate around the layer axis
                 if self.animation_axis == (1, 0, 0):  # X-axis (R)
                     glRotatef(animation_angle, 1, 0, 0)
                 elif self.animation_axis == (-1, 0, 0):  # -X-axis (L)
@@ -1365,10 +1331,9 @@ void main() {
                 elif self.animation_axis == (0, 0, -1):  # -Z-axis (B)
                     glRotatef(animation_angle, 0, 0, -1)
                 
-                # Translate back to position
+                # translate back
                 glTranslatef(position[0], position[1], position[2])
             
-            # Scale the cube
             scale = 0.8 * self.cubie_scale()
             glScalef(scale, scale, scale)
             
@@ -1398,19 +1363,14 @@ void main() {
             glDisable(GL_NORMALIZE)
 
     def render_frame(self, debug_callback=None):
-        """Render a frame and return the surface (for compatibility with existing code)
-        
-        Args:
-            debug_callback: Optional callback function to render debug visualizations
-                           after the cube but before exiting the 3D transformation context.
-        """
-        # Check if viewport matches the current dimensions
+        """Renders a frame. debug_callback, if given, draws debug visuals after the cube while the 3D transform is still active."""
+        # check the viewport matches the current size
         viewport = glGetIntegerv(GL_VIEWPORT)
         if (viewport[2], viewport[3]) != tuple(self.viewport_size):
-            # Viewport doesn't match our dimensions, reset it
+            # viewport differs from the expected size, reset it
             glViewport(0, 0, *self.viewport_size)
             
-            # Also reset projection matrix
+            # the projection matrix is reset too
             glMatrixMode(GL_PROJECTION)
             glLoadIdentity()
             gluPerspective(45, (self.width/self.height), 0.1, 50.0)
@@ -1418,32 +1378,28 @@ void main() {
         
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
         
-        # Render skybox first (before any transformations)
+        # the skybox is drawn first, before any transformation
         self.render_skybox()
         
         glPushMatrix()
         
-        # Position the camera
         glTranslatef(0.0, 0.0, -4.0)
         
-        # Apply rotations
         glRotatef(self.rotation_x, 1, 0, 0)
         glRotatef(self.rotation_y, 0, 1, 0)
         
-        # Render the cube
         self.render_cube()
         
-        # Call debug callback if provided (renders in 3D space with cube transformations)
+        # the debug callback draws in 3D space with the cube transformations
         if debug_callback:
             debug_callback()
         
         glPopMatrix()
         
-        # For compatibility, return None since OpenGL renders directly to screen
+        # rendering goes straight to the screen, so there is no surface to return
         return None
         
     def close(self):
-        """Clean up resources"""
         if hasattr(self, 'face_display_lists'):
             for display_list in self.face_display_lists:
                 glDeleteLists(display_list, 1)
@@ -1462,24 +1418,18 @@ void main() {
         self.background.delete()
 
     def render_visual_hint(self, face, clockwise, pulse_time):
-        """Render a visual hint arrow showing which face to rotate and in which direction
-        
-        Args:
-            face: Face letter (R, L, U, D, F, B)
-            clockwise: True for clockwise rotation, False for counterclockwise
-            pulse_time: Start time for pulsing animation
-        """
-        # Calculate pulse effect (0.5 to 1.0)
+        """Draws a pulsing arrow on a face (R, L, U, D, F, B) in the turn direction. pulse_time is the start time of the pulse."""
+        # pulse ranges from 0.5 to 1.0
         pulse = 0.5 + 0.5 * abs(math.sin((time.time() - pulse_time) * 3))
         
-        # Map face to position and normal - right on the cube face
+        # face position and normal, on the cube face
         face_positions = {
-            'R': (1.0, 0, 0, (1, 0, 0)),     # Right face
-            'L': (-1.0, 0, 0, (-1, 0, 0)),   # Left face
-            'U': (0, 1.0, 0, (0, 1, 0)),     # Up/Top face
-            'D': (0, -1.0, 0, (0, -1, 0)),   # Down/Bottom face
-            'F': (0, 0, 1.0, (0, 0, 1)),     # Front face
-            'B': (0, 0, -1.0, (0, 0, -1))    # Back face
+            'R': (1.0, 0, 0, (1, 0, 0)),
+            'L': (-1.0, 0, 0, (-1, 0, 0)),
+            'U': (0, 1.0, 0, (0, 1, 0)),
+            'D': (0, -1.0, 0, (0, -1, 0)),
+            'F': (0, 0, 1.0, (0, 0, 1)),
+            'B': (0, 0, -1.0, (0, 0, -1))
         }
         
         if face not in face_positions:
@@ -1489,10 +1439,9 @@ void main() {
         
         glPushMatrix()
         
-        # Move to face position
         glTranslatef(pos_x, pos_y, pos_z)
         
-        # Orient the arrow to face outward from the cube
+        # orient the arrow outward from the cube
         if face == 'R':
             glRotatef(90, 0, 1, 0)
         elif face == 'L':
@@ -1503,31 +1452,28 @@ void main() {
             glRotatef(90, 1, 0, 0)
         elif face == 'B':
             glRotatef(180, 0, 1, 0)
-        # F face doesn't need rotation
+        # the F face needs no rotation
         
-        # Disable lighting for bright arrows
+        # no lighting, so the arrows stay bright
         glDisable(GL_LIGHTING)
         
-        # Set arrow color (bright yellow/gold with pulse)
+        # bright yellow with pulse
         glColor4f(1.0 * pulse, 1.0 * pulse, 0.2, 0.9)
         
-        # Draw circular arrow indicating rotation direction
-        # Invert direction because we're looking at the face from outside
+        # circular arrow shows the turn direction
+        # inverted because the face is viewed from outside
         self._draw_circular_arrow(not clockwise, pulse)
         
-        # Re-enable lighting
         glEnable(GL_LIGHTING)
         
         glPopMatrix()
     
     def _draw_circular_arrow(self, clockwise, pulse):
-        """Draw a circular arrow with arrowhead to indicate rotation direction"""
         radius = 0.8
         thickness = 0.08 * pulse
         segments = 32
-        arc_angle = 270  # 3/4 circle
+        arc_angle = 270
         
-        # Draw the arc
         glBegin(GL_QUAD_STRIP)
         for i in range(segments + 1):
             angle = (i / segments) * arc_angle
@@ -1536,11 +1482,9 @@ void main() {
             
             rad = math.radians(angle)
             
-            # Outer point
             x_outer = (radius + thickness) * math.cos(rad)
             y_outer = (radius + thickness) * math.sin(rad)
             
-            # Inner point
             x_inner = (radius - thickness) * math.cos(rad)
             y_inner = (radius - thickness) * math.sin(rad)
             
@@ -1548,15 +1492,14 @@ void main() {
             glVertex3f(x_outer, y_outer, 0.01)
         glEnd()
         
-        # Draw arrowhead at the end of the arc
+        # arrowhead at the end of the arc
         arrow_angle = arc_angle if clockwise else -arc_angle
         arrow_rad = math.radians(arrow_angle)
         
-        # Position of arrowhead
         arrow_x = radius * math.cos(arrow_rad)
         arrow_y = radius * math.sin(arrow_rad)
         
-        # Direction perpendicular to the arc (tangent)
+        # tangent: direction perpendicular to the arc
         if clockwise:
             tangent_x = -math.sin(arrow_rad)
             tangent_y = math.cos(arrow_rad)
@@ -1564,15 +1507,11 @@ void main() {
             tangent_x = math.sin(arrow_rad)
             tangent_y = -math.cos(arrow_rad)
         
-        # Arrowhead size
         arrow_size = 0.25 * pulse
         
-        # Draw triangular arrowhead
         glBegin(GL_TRIANGLES)
-        # Tip of arrow
         glVertex3f(arrow_x + tangent_x * arrow_size, 
                    arrow_y + tangent_y * arrow_size, 0.01)
-        # Base corners
         glVertex3f(arrow_x - tangent_x * arrow_size * 0.3 + tangent_y * arrow_size * 0.5,
                    arrow_y - tangent_y * arrow_size * 0.3 - tangent_x * arrow_size * 0.5, 0.01)
         glVertex3f(arrow_x - tangent_x * arrow_size * 0.3 - tangent_y * arrow_size * 0.5,

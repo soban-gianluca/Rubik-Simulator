@@ -8,7 +8,6 @@ from src.ui import ui_style as ui
 class WidgetsMixin:
     """Widget helpers and the painters of the custom drawn buttons."""
 
-    # ================================================================ widget helpers
     def _page(self, title, back, kind="page", width=None, motion_select=True):
         L = self.L
         if kind == "main":
@@ -202,7 +201,6 @@ class WidgetsMixin:
         pygame.draw.rect(big, color, big.get_rect(), border_radius=min(w, h) * k // 2)
         return pygame.transform.smoothscale(big, (w, h))
 
-    # ================================================================ painters
     def _paint_button(self, surface, rect, d, hovered, focused, disabled):
         ui.button(surface, rect, d["label"], variant=d.get("variant", "secondary"), hovered=hovered,
                   focused=focused, disabled=disabled, icon_name=d.get("icon"), ref_font=d.get("ref_font", ui.SIZE_BODY))

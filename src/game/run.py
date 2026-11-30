@@ -55,7 +55,6 @@ class RunMixin:
             self.start_time = self.run_freeze_until - self._run_frozen_elapsed
             self.run_freeze_until = 0.0
 
-    # ------------------------------------------------------------ cube results
     def run_cube_solved(self, solve_time):
         self.run_total_time += solve_time
         self.run_total_moves += self.move_counter
@@ -90,7 +89,6 @@ class RunMixin:
             self.run_total_moves + self.move_counter, self.run_total_time + elapsed, "time_up", "roguelike",
             subtitle=f"Roguelike Run  ·  Ended on cube {self.run_cube + 1} of {len(RUN_CUBES)}")
 
-    # ------------------------------------------------------------ cards
     def run_can_undo(self):
         if self.run_cards["undo"] > 0:
             return True

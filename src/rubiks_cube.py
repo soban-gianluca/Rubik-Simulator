@@ -3,7 +3,7 @@ import itertools
 
 import numpy as np
 
-# Sticker colors per color index (top, white, right, left, front, back faces of a solved cube).
+# Sticker colors per color index, which is also the face index of a solved cube (top, bottom, right, left, front, back).
 # The colorblind schemes keep every pair of stickers clearly apart under that type of color blindness.
 _RED_GREEN = {
     0: (1.0, 1.0, 0.0),     # Yellow
@@ -58,20 +58,19 @@ _TURNS = {'R': (0, 'max', -1), 'L': (0, 'min', 1), 'U': (1, 'max', -1), 'D': (1,
 
 
 def _cubie_of_slot(n, face_index, row, col):
-    """Layer indices (0..n-1 along x, y, z) of the cubie carrying sticker (row, col) of a face.
-    This mapping is critical - it determines how the logical cube maps to visual."""
+    """Layer indices (0..n-1 along x, y, z) of the cubie carrying sticker (row, col) of a face."""
     m = n - 1
-    if face_index == 0:    # top
+    if face_index == 0:
         return col, m, row
-    if face_index == 1:    # bottom
+    if face_index == 1:
         return col, 0, m - row
-    if face_index == 2:    # right
+    if face_index == 2:
         return m, m - row, m - col
-    if face_index == 3:    # left
+    if face_index == 3:
         return 0, m - row, col
-    if face_index == 4:    # front
+    if face_index == 4:
         return col, m - row, m
-    return m - col, m - row, 0  # back
+    return m - col, m - row, 0
 
 
 def _quarter_rotation(axis, sign):
@@ -154,16 +153,14 @@ class RubiksCube:
     color_map = COLOR_SCHEMES["standard"]
 
     def __init__(self, n=3):
-        # Initialize a solved cube state
-        # Each face is represented as an n x n array of colors
-        # 0=white(top), 1=yellow(bottom), 2=red(right), 3=orange(left), 4=blue(front), 5=green(back)
+        # each face is an n x n array of colors
+        # color index i is the solved color of face i in FACE_NAMES order; the RGB comes from the active scheme (COLOR_SCHEMES)
         self.n = n
         self.faces = {name: np.full((n, n), i) for i, name in enumerate(FACE_NAMES)}
-        # Move history for undo functionality
+        # move history for undo
         self.move_history = []
         self.reset_sticker_tracking()
 
-    # ------------------------------------------------------------ physical stickers
     # Colors alone do not say which physical sticker is where, nor how it is turned. Skins
     # with patterns need both, so every sticker carries an id (permuted exactly like the
     # colors) and the direction its pattern points ("up"), rotated with each layer turn.
@@ -200,11 +197,9 @@ class RubiksCube:
         return int(self.faces[slot[0]][slot[1], slot[2]])
 
     def get_cube_color(self, x, y, z, face_index):
-        """Get the color for a specific cube face at position (x,y,z)"""
         index = self.get_color_index(x, y, z, face_index)
         return self.color_map[index] if index >= 0 else (0.1, 0.1, 0.1)
 
-    # ------------------------------------------------------------ turns
     def is_valid_move(self, move_notation):
         """Whether a turn such as "R", "2U'" or "M" exists on this cube."""
         return parse_turn(move_notation.rstrip('2') if len(move_notation) > 1 else move_notation,
@@ -262,18 +257,17 @@ class RubiksCube:
         """Standing slice between F and B (turns the way B does)"""
         self.turn('S', clockwise)
 
-    # Revolutionary movement system - Enhanced slice moves for 6-movement face system
     def move_row(self, face_name, row_index, direction='right'):
         """Move a specific row of a face (0=top, 1=middle, 2=bottom)"""
         self.move_history.append(('row', face_name, row_index, direction))
         
         clockwise = (direction == 'right')
         
-        if row_index == 0:  # Top row
+        if row_index == 0:
             self.move_U(clockwise)
-        elif row_index == 2:  # Bottom row
+        elif row_index == 2:
             self.move_D(not clockwise)  # D moves opposite to visual direction
-        else:  # Middle row (row_index == 1)
+        else:
             self.move_E(not clockwise)  # E moves opposite to U
     
     def move_column(self, face_name, col_index, direction='up'):
@@ -282,128 +276,126 @@ class RubiksCube:
         
         clockwise = (direction == 'up')
         
-        if col_index == 0:  # Left column
+        if col_index == 0:
             if face_name in ['front', 'back']:
                 self.move_L(clockwise)
             else:
                 self.move_L(clockwise)
-        elif col_index == 2:  # Right column
+        elif col_index == 2:
             if face_name in ['front', 'back']:
                 self.move_R(not clockwise)  # R moves opposite to visual direction
             else:
                 self.move_R(not clockwise)
-        else:  # Middle column (col_index == 1)
+        else:
             self.move_M(clockwise)
 
     def move_face_row(self, face_name, row_index, clockwise=True):
-        """Move a specific row relative to a face"""
         self.move_history.append(('face_row', face_name, row_index, clockwise))
         
         if face_name == 'front':
-            if row_index == 0:  # Top row of front face
+            if row_index == 0:
                 self.move_U(clockwise)
-            elif row_index == 1:  # Middle row of front face
+            elif row_index == 1:
                 self.move_E(not clockwise)
-            else:  # Bottom row of front face
+            else:
                 self.move_D(not clockwise)
                 
         elif face_name == 'back':
-            if row_index == 0:  # Top row of back face
+            if row_index == 0:
                 self.move_U(not clockwise)  # Reversed for back view
-            elif row_index == 1:  # Middle row of back face
+            elif row_index == 1:
                 self.move_E(clockwise)
-            else:  # Bottom row of back face
+            else:
                 self.move_D(clockwise)
                 
         elif face_name == 'right':
-            if row_index == 0:  # Top row of right face
+            if row_index == 0:
                 self.move_U(clockwise)
-            elif row_index == 1:  # Middle row of right face
+            elif row_index == 1:
                 self.move_E(not clockwise)
-            else:  # Bottom row of right face
+            else:
                 self.move_D(not clockwise)
                 
         elif face_name == 'left':
-            if row_index == 0:  # Top row of left face
+            if row_index == 0:
                 self.move_U(not clockwise)
-            elif row_index == 1:  # Middle row of left face
+            elif row_index == 1:
                 self.move_E(clockwise)
-            else:  # Bottom row of left face
+            else:
                 self.move_D(clockwise)
                 
         elif face_name == 'top':
-            if row_index == 0:  # Front edge of top face
+            if row_index == 0:
                 self.move_F(clockwise)
-            elif row_index == 1:  # Middle slice of top face
+            elif row_index == 1:
                 self.move_S(clockwise)
-            else:  # Back edge of top face
+            else:
                 self.move_B(not clockwise)
                 
         elif face_name == 'bottom':
-            if row_index == 0:  # Front edge of bottom face
+            if row_index == 0:
                 self.move_F(not clockwise)
-            elif row_index == 1:  # Middle slice of bottom face
+            elif row_index == 1:
                 self.move_S(not clockwise)
-            else:  # Back edge of bottom face
+            else:
                 self.move_B(clockwise)
 
     def move_face_column(self, face_name, col_index, clockwise=True):
-        """Move a specific column relative to a face"""
         self.move_history.append(('face_col', face_name, col_index, clockwise))
         
         if face_name == 'front':
-            if col_index == 0:  # Left column of front face
+            if col_index == 0:
                 self.move_L(clockwise)
-            elif col_index == 1:  # Middle column of front face
+            elif col_index == 1:
                 self.move_M(clockwise)
-            else:  # Right column of front face
+            else:
                 self.move_R(not clockwise)
                 
         elif face_name == 'back':
             if col_index == 0:  # Left column of back face (right from back view)
                 self.move_R(clockwise)
-            elif col_index == 1:  # Middle column of back face
+            elif col_index == 1:
                 self.move_M(not clockwise)
             else:  # Right column of back face (left from back view)
                 self.move_L(not clockwise)
                 
         elif face_name == 'right':
-            if col_index == 0:  # Front column of right face
+            if col_index == 0:
                 self.move_F(clockwise)
-            elif col_index == 1:  # Middle column of right face
+            elif col_index == 1:
                 self.move_S(clockwise)
-            else:  # Back column of right face
+            else:
                 self.move_B(not clockwise)
                 
         elif face_name == 'left':
-            if col_index == 0:  # Back column of left face
+            if col_index == 0:
                 self.move_B(clockwise)
-            elif col_index == 1:  # Middle column of left face
+            elif col_index == 1:
                 self.move_S(not clockwise)
-            else:  # Front column of left face
+            else:
                 self.move_F(not clockwise)
                 
         elif face_name == 'top':
-            if col_index == 0:  # Left edge of top face
+            if col_index == 0:
                 self.move_L(clockwise)
-            elif col_index == 1:  # Middle slice of top face
+            elif col_index == 1:
                 self.move_M(clockwise)
-            else:  # Right edge of top face
+            else:
                 self.move_R(not clockwise)
                 
         elif face_name == 'bottom':
-            if col_index == 0:  # Left edge of bottom face
+            if col_index == 0:
                 self.move_L(not clockwise)
-            elif col_index == 1:  # Middle slice of bottom face
+            elif col_index == 1:
                 self.move_M(not clockwise)
-            else:  # Right edge of bottom face
+            else:
                 self.move_R(clockwise)
     
     def execute_move(self, move_notation):
-        """Execute a move using standard Rubik's cube notation or revolutionary notation"""
+        """Executes a move in standard notation or the REV_ face-relative notation."""
         move_notation = move_notation.strip().upper()
         
-        # Handle revolutionary face-relative moves
+        # REV_ face-relative moves
         if move_notation.startswith('REV_'):
             parts = move_notation.split('_')
             if len(parts) >= 4:
@@ -422,14 +414,12 @@ class RubiksCube:
                     self.move_face_column(face, index, clockwise)
                 return
         
-        # Handle double moves (2)
         if move_notation.endswith('2'):
             base_move = move_notation[:-1]
             self.execute_move(base_move)
             self.execute_move(base_move)
             return
             
-        # Handle wide moves (w)
         if move_notation.endswith('W') or move_notation.endswith("W'"):
             if move_notation.endswith("W'"):
                 base_face = move_notation[:-2]
@@ -465,50 +455,45 @@ class RubiksCube:
             self.move_S(not clockwise)  # S moves opposite to B
     
     def undo_last_move(self):
-        """Undo the last move"""
         if not self.move_history:
             return False
         
         last_move, was_clockwise = self.move_history.pop()
         
-        # Execute the opposite move
         self.turn(last_move, not was_clockwise)
         
-        # Remove the undo move from history
+        # the undo move itself is removed from history
         self.move_history.pop()
         return True
     
     def scramble(self, num_moves=20):
-        """Scramble the cube with random moves"""
         import random
         moves = turn_names(self.n)
         
-        # Clear history before scrambling
+        # clear the history before scrambling
         self.move_history.clear()
         
         for _ in range(num_moves):
             move = random.choice(moves)
             self.execute_move(move)
         
-        # Clear history after scrambling so undo doesn't undo scramble
+        # clear the history so undo does not undo the scramble
         self.move_history.clear()
     
     def get_daily_scramble_sequence(self, num_moves=20):
-        """Generate a deterministic scramble sequence based on UTC date.
-        The same sequence will be generated for all players on the same day."""
+        """Deterministic scramble sequence seeded by the UTC date, the same for all players on a given day."""
         import random
         from datetime import datetime, timezone
         
-        # Get current UTC date as seed
+        # seed: current UTC date
         utc_now = datetime.now(timezone.utc)
         date_seed = int(utc_now.strftime("%Y%m%d"))  # e.g., 20260119
         
-        # Create a random generator with the date as seed
+        # random generator seeded with the date
         daily_random = random.Random(date_seed)
         
         moves = turn_names(self.n)
         
-        # Generate the scramble sequence
         scramble_sequence = []
         for _ in range(num_moves):
             move = daily_random.choice(moves)
@@ -517,32 +502,27 @@ class RubiksCube:
         return scramble_sequence
     
     def scramble_daily(self, num_moves=20):
-        """Scramble the cube using the daily deterministic scramble.
-        All players get the same scramble for the current UTC date."""
-        # Clear history before scrambling
+        """Scrambles with the daily scramble. All players get the same one for the current UTC date."""
+        # clear the history before scrambling
         self.move_history.clear()
         
-        # Get the daily scramble sequence
         scramble_sequence = self.get_daily_scramble_sequence(num_moves)
         
-        # Execute each move
         for move in scramble_sequence:
             self.execute_move(move)
         
-        # Clear history after scrambling so undo doesn't undo scramble
+        # clear the history so undo does not undo the scramble
         self.move_history.clear()
         
         return scramble_sequence
     
     def is_solved(self):
-        """Check if the cube is in solved state"""
         for face_name, face_array in self.faces.items():
             if not np.all(face_array == face_array[0, 0]):
                 return False
         return True
     
     def get_state(self):
-        """Get the current cube state for saving"""
         return {
             'faces': {face_name: face_array.copy() for face_name, face_array in self.faces.items()},
             'move_history': self.move_history.copy(),
@@ -551,7 +531,6 @@ class RubiksCube:
         }
     
     def set_state(self, state):
-        """Restore the cube state from a saved state"""
         if 'faces' in state:
             self.n = len(state['faces']['top'])
             self.faces = {face_name: face_array.copy() for face_name, face_array in state['faces'].items()}

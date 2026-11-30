@@ -2,8 +2,6 @@
 
 Play it on Itch.io: https://giansob.itch.io/rubiks-cube-simulator
 
-Project documentation: [English slideshow](utils/docs/Presentazione%20Rubik's%20Cube%20Simulator%20-%20ENG.pdf) and [Italian slideshow](utils/docs/Presentazione%20Rubik's%20Cube%20Simulator%20-%20IT.pdf)
-
 # RubikSimulator
 
 RubikSimulator is a digital Rubik's Cube that runs in 3D on your PC. You can:

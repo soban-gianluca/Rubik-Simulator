@@ -34,7 +34,6 @@ PAPER_WHITE_DEFAULT = 200
 PAPER_WHITE_RANGE = (80, 400)
 
 
-# ---------------------------------------------------------------- detection
 class _GUID(ctypes.Structure):
     _fields_ = [("a", ctypes.c_uint32), ("b", ctypes.c_uint16), ("c", ctypes.c_uint16), ("d", ctypes.c_ubyte * 8)]
 
@@ -141,13 +140,8 @@ def display_hdr_info(display_index):
     return False, None
 
 
-# ---------------------------------------------------------------- window setup
 def request_framebuffer(hdr):
-    """Set the OpenGL pixel format for the next window: 16-bit float for HDR.
-
-    The window itself is never multisampled: anti-aliasing happens in the
-    scene buffer (src/graphics.py), so it can change without a new window.
-    """
+    """Sets the OpenGL pixel format for the next window: 16-bit float for HDR. The window is never multisampled; anti-aliasing happens in the scene buffer (src/rendering/graphics.py), so it can change without a new window."""
     pygame.display.gl_set_attribute(pygame.GL_MULTISAMPLEBUFFERS, 0)
     pygame.display.gl_set_attribute(pygame.GL_MULTISAMPLESAMPLES, 0)
     bits = 16 if hdr else 8
@@ -165,7 +159,6 @@ def framebuffer_is_float():
         return False
 
 
-# ---------------------------------------------------------------- presenter
 _VERTEX = """#version 120
 varying vec2 uv;
 void main() {
@@ -223,11 +216,11 @@ class HDRPresenter:
             raise RuntimeError("HDR offscreen buffer is not supported")
 
     def begin(self):
-        """Call before drawing a frame: everything renders into the offscreen buffer."""
+        """Starts a frame: everything renders into the offscreen buffer."""
         glBindFramebuffer(GL_FRAMEBUFFER, self.fbo)
 
     def end(self):
-        """Call before flipping: convert the offscreen frame into the HDR window."""
+        """Ends a frame before the flip: converts the offscreen frame into the HDR window."""
         glBindFramebuffer(GL_FRAMEBUFFER, 0)
         viewport = glGetIntegerv(GL_VIEWPORT)
         glPushAttrib(GL_ENABLE_BIT)

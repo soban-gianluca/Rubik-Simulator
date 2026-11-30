@@ -112,7 +112,6 @@ SKINS = [
           pattern="hyperdrive", colors={0: (1.0, 0.82, 0.2), 1: (0.85, 0.9, 1.0), 2: (1.0, 0.2, 0.35),
                                         3: (1.0, 0.5, 0.15), 4: (0.15, 0.4, 1.0), 5: (0.15, 0.9, 0.55)},
           body=(0.03, 0.03, 0.06), unlock="speed_easy_10s", animated=True),
-    # Multiplayer
     _skin("champagne", "Champagne", "Pop the cork. Bubbles rise through every sticker.", pattern="bubbles",
           colors={0: (1.0, 0.82, 0.3), 1: (0.98, 0.95, 0.86), 2: (0.92, 0.3, 0.42),
                   3: (1.0, 0.56, 0.25), 4: (0.25, 0.45, 0.85), 5: (0.32, 0.72, 0.4)},

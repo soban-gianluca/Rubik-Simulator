@@ -488,6 +488,7 @@ class Game(HintsMixin, HudMixin, DisplayMixin, MovesMixin, MultiplayerMixin, Run
                 if not self.menu.is_active() and not self.results_window.active:
                     # right mouse button rotates the camera
                     self.mouse_rotating = True
+                    self.renderer.begin_camera_drag()
                     self.prev_mouse_x, self.prev_mouse_y = event.pos
                     self.auto_rotate = False
                     self.debug_print(f"Mouse rotation started at {event.pos}")
@@ -519,7 +520,8 @@ class Game(HintsMixin, HudMixin, DisplayMixin, MovesMixin, MultiplayerMixin, Run
                     
                     self.renderer.rotate_camera(
                         azimuth=horizontal_rotation, 
-                        elevation=vertical_rotation
+                        elevation=vertical_rotation,
+                        drag=True
                     )
                     
                     self.debug_print(f"Rotating camera: dx={dx}, dy={dy}")

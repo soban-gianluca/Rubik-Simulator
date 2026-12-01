@@ -73,6 +73,7 @@ class Renderer:
 
         # camera rotation for manual control
         self.rotation_x = 0
+        self._drag_flip = False
         self.rotation_y = 0
 
     def set_background(self, choice=None, stars=None):
@@ -1257,20 +1258,20 @@ void main() {
         # alias kept for old callers
         self.single_cube_display_list = self.face_display_lists[0]
 
-    def rotate_camera(self, azimuth=0, elevation=0):
-        """Rotates the camera: azimuth around the y-axis, elevation around the x-axis."""
-        # Pitch (rotation_x) is never clamped, so the camera can loop past vertical
-        # and end up upside down. Once that happens, a rightward mouse drag needs to
-        # keep turning the view the way the (now inverted) viewer expects, so flip the
-        # azimuth input while upside down rather than applying it raw.
-        # When the top or bottom face is the one pointed at the camera (pitch within 45deg
-        # of straight up/down), the bottom view must behave like the top view seen from
-        # the other side, so the azimuth flips whenever the camera is below the cube.
-        pitch = math.radians(self.rotation_x)
-        if abs(math.sin(pitch)) > abs(math.cos(pitch)):
-            flip = math.sin(pitch) < 0
-        else:
-            flip = self.is_upside_down()
+    def begin_camera_drag(self):
+        """Latches the horizontal drag direction for a mouse drag, so it cannot reverse mid-drag."""
+        self._drag_flip = self.is_upside_down()
+
+    def rotate_camera(self, azimuth=0, elevation=0, drag=False):
+        """
+        Rotates the camera: azimuth around the y-axis, elevation around the x-axis.
+
+        Pitch is never clamped, so the camera can loop past vertical and end up upside
+        down, where a rightward drag must turn the view the other way. During a mouse drag
+        (drag=True) that choice is made once by begin_camera_drag(), otherwise the direction
+        would flip in the middle of a continuous drag. Keys and auto-rotate decide per call.
+        """
+        flip = self._drag_flip if drag else self.is_upside_down()
         if flip:
             azimuth = -azimuth
         self.rotation_y += azimuth

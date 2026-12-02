@@ -18,6 +18,7 @@ from src.ui import ui_style as ui
 from src.managers.personal_best_manager import PersonalBestManager
 from src.managers.achievements_manager import AchievementsManager
 from src.managers.supabase_manager import get_supabase_manager
+from src.managers.discord_presence import DiscordPresence
 from utils.path_helper import resource_path
 from src import solver
 from src.game.hints import HintsMixin
@@ -147,6 +148,7 @@ class Game(HintsMixin, HudMixin, DisplayMixin, MovesMixin, MultiplayerMixin, Run
         
         self.init_multiplayer()
         self.init_run()
+        self.discord = DiscordPresence()
 
         self.running = True
         self.auto_rotate = False
@@ -550,6 +552,20 @@ class Game(HintsMixin, HudMixin, DisplayMixin, MovesMixin, MultiplayerMixin, Run
         if self.results_window.active:
             self.results_window.handle_events(events)
 
+    def update_discord_presence(self):
+        """Tell Discord what is being played: the mode while solving, otherwise where the player is."""
+        modes = self.menu.game_modes
+        if self.mp.in_match():
+            self.discord.set("Multiplayer match", modes.get(self.mp.mode, {}).get("name"))
+        elif self.mp.in_lobby():
+            self.discord.set("In a multiplayer lobby")
+        elif self.menu.is_active():
+            self.discord.set("In the menu")
+        else:
+            mode = modes.get(self.menu.get_selected_difficulty(), {}).get("name", "Free Play")
+            size = self.renderer.rubiks_cube.n
+            self.discord.set(mode, f"Solving a {size}x{size} cube")
+
     def update(self):
         # Network events first: they can start a match or open popups this frame
         self.update_multiplayer()
@@ -608,6 +624,7 @@ class Game(HintsMixin, HudMixin, DisplayMixin, MovesMixin, MultiplayerMixin, Run
         # A freeze card holds the clock still
         self.update_run()
 
+        self.update_discord_presence()
         self.update_banner()
 
         self.update_achievement_notifications()
@@ -973,6 +990,7 @@ class Game(HintsMixin, HudMixin, DisplayMixin, MovesMixin, MultiplayerMixin, Run
         self.settings.save_settings()
         
         self.mp.leave(silent=True)  # the others see the leave at once instead of a dropped connection
+        self.discord.close()
         self.renderer.close()
         solver.shutdown()
         pygame.quit()
